@@ -957,4 +957,28 @@ impl SpClient {
         )
         .await
     }
+
+    /// Szkło: polecenie dla innego urządzenia Spotify Connect tego samego konta (np. `play` z kontekstem i utworem
+    /// startowym) – jak [`Self::transfer`], tylko końcówka `player/command`. `command` to obiekt JSON
+    /// `{"command": {..., "endpoint": "play"}}`.
+    pub async fn player_command(
+        &self,
+        from_device_id: &str,
+        to_device_id: &str,
+        command: &serde_json::Value,
+    ) -> SpClientResult {
+        let body = serde_json::to_vec(command)?;
+        let endpoint =
+            format!("/connect-state/v1/player/command/from/{from_device_id}/to/{to_device_id}");
+        let mut headers = HeaderMap::new();
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        self.request_with_options(
+            &Method::POST,
+            &endpoint,
+            Some(headers),
+            Some(&body),
+            &NO_METRICS_AND_SALT,
+        )
+        .await
+    }
 }

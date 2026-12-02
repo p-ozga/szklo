@@ -513,18 +513,33 @@ struct Fala {
     licznik: u64,
     wyslano: u64,
     env: f32,
+    /// uśrednianie przy wysokiej częstotliwości urządzenia (suma lewego, prawego, liczba ramek)
+    zb: (f32, f32, u32),
 }
 
-static FALA: Mutex<Fala> = Mutex::new(Fala { l: [0.0; szklo_core::SCOPE_LEN], r: [0.0; szklo_core::SCOPE_LEN], pos: 0, licznik: 0, wyslano: 0, env: 0.0 });
+static FALA: Mutex<Fala> = Mutex::new(Fala { l: [0.0; szklo_core::SCOPE_LEN], r: [0.0; szklo_core::SCOPE_LEN], pos: 0, licznik: 0, wyslano: 0, env: 0.0, zb: (0.0, 0.0, 0) });
 
-fn fala_dopisz(stereo: &[f32]) {
+/// Ile ramek urządzenia przypada na jedną próbkę fali: wizualizacja zakłada ok. 44–48 kHz (1024 próbki ≈ 21–23 ms),
+/// więc przy 88/96 kHz bierzemy średnią z 2 ramek, przy 176/192 kHz z 4.
+fn fala_krok(fs: u32) -> u32 {
+    ((fs as f32 / 48_000.0).round() as u32).max(1)
+}
+
+fn fala_dopisz(stereo: &[f32], fs: u32) {
     let Ok(mut f) = FALA.lock() else { return };
-    let ost = stereo.len().saturating_sub(2 * szklo_core::SCOPE_LEN) & !1;
+    let krok = fala_krok(fs);
+    let ost = stereo.len().saturating_sub(2 * szklo_core::SCOPE_LEN * krok as usize) & !1;
     for fr in stereo[ost..].chunks_exact(2) {
-        let p = f.pos;
-        f.l[p] = fr[0];
-        f.r[p] = fr[1];
-        f.pos = (p + 1) % szklo_core::SCOPE_LEN;
+        f.zb.0 += fr[0];
+        f.zb.1 += fr[1];
+        f.zb.2 += 1;
+        if f.zb.2 >= krok {
+            let p = f.pos;
+            f.l[p] = f.zb.0 / krok as f32;
+            f.r[p] = f.zb.1 / krok as f32;
+            f.pos = (p + 1) % szklo_core::SCOPE_LEN;
+            f.zb = (0.0, 0.0, 0);
+        }
     }
     f.licznik += 1;
 }
@@ -570,7 +585,7 @@ impl Analizator {
         Self { fft: pl.plan_fft_forward(N_FFT), okno, bufor: Vec::with_capacity(N_FFT * 2), robocze: Vec::with_capacity(N_FFT), fs: fs.max(1) }
     }
     pub(crate) fn dodaj(&mut self, stereo: &[f32], wynik: &Mutex<[f32; PASMA]>) {
-        fala_dopisz(stereo);
+        fala_dopisz(stereo, self.fs);
         for fr in stereo.chunks(2) {
             self.bufor.push(0.5 * (fr[0] + fr.get(1).copied().unwrap_or(fr[0])));
         }
@@ -1025,5 +1040,19 @@ fn petla(rx: Receiver<Rozkaz>, stan: Arc<Mutex<Stan>>, widmo: Arc<Mutex<[f32; PA
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod testy_fali {
+    use super::fala_krok;
+
+    #[test]
+    fn krok_fali_dla_czestotliwosci_urzadzenia() {
+        assert_eq!(fala_krok(44_100), 1);
+        assert_eq!(fala_krok(48_000), 1);
+        assert_eq!(fala_krok(96_000), 2);
+        assert_eq!(fala_krok(192_000), 4);
+        assert_eq!(fala_krok(8_000), 1);
     }
 }

@@ -28,7 +28,8 @@ Remove-Item "dist\Szklo-$wersja-Windows-x64.wixpdb" -ErrorAction SilentlyContinu
 # kontrola: w programie nie może być nazwy użytkownika ani ścieżki repozytorium
 $nazwa = Split-Path -Leaf $env:USERPROFILE
 foreach ($plik in "target\release\Szklo.exe", "target\release\szklo_vst2.dll") {
-    $tekst = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($plik))
+    # pełna ścieżka: .NET nie widzi Set-Location (ma własny katalog bieżący)
+    $tekst = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $repo $plik)))
     if ($tekst.IndexOf($env:USERPROFILE, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $tekst.IndexOf("\$nazwa\", [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $tekst.IndexOf($repo, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
         throw "w $plik została ścieżka z tego komputera – nie publikuj"
     }

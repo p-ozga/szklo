@@ -201,11 +201,13 @@ impl Scope {
 }
 
 /// Zamiana fali na 8 bitów z automatycznym wzmocnieniem (cicha muzyka też ma poruszać obrazem; cisza zostaje ciszą).
-/// `env` – stan między wywołaniami (ok. 30 razy na sekundę): szczyt z opadaniem ok. 1 s.
+/// `env` – stan między wywołaniami (ok. 15–30 razy na sekundę): szczyt z WOLNYM opadaniem (połowa po ok. 5–9 s).
+/// Wolnym celowo: wzmocnienie ma wyrównać głośność utworu, a nie spłaszczać różnicę między cichym i głośnym
+/// fragmentem – tę różnicę wizualizacja mierzy sama (kalibracja do utworu).
 pub fn scope_bytes(l: &[f32], r: &[f32], env: &mut f32, out: &mut [u8]) {
     let n = l.len().min(r.len()).min(out.len() / 2);
     let peak = l[..n].iter().chain(&r[..n]).fold(0f32, |m, v| m.max(v.abs()));
-    *env = if peak.is_finite() { peak.max(*env * 0.97) } else { 0.0 };
+    *env = if peak.is_finite() { peak.max(*env * 0.995) } else { 0.0 };
     let gain = if *env > 1e-4 { (0.7 / *env).clamp(1.0, 12.0) } else { 0.0 };
     for i in 0..n {
         out[i] = (128.0 + (l[i] * gain).clamp(-1.0, 1.0) * 127.0) as u8;

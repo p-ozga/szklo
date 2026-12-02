@@ -243,9 +243,24 @@ pub fn podlacz_wtyczke() -> Result<(), String> {
     }
 }
 
+/// Suma wydania EqualizerAPO-x64-1.4.2.exe ogłoszona przez SourceForge (odczyt 2026-11-25).
+const APO_142_SHA256: &str = "7403be7427bbe1936a40dded082829b6e217fc4f5990fee5cba501f0ae055afa";
+
+/// (ścieżka, rozmiar, SHA-256) instalatora x64 z odpowiedzi `best_release.json`. Bez sumy – None (nie pobieramy w ciemno).
+fn wydanie_apo(v: &serde_json::Value) -> Option<(String, u64, String)> {
+    let w = &v["platform_releases"]["windows"];
+    let f = w["filename"].as_str()?;
+    let m = f.to_lowercase();
+    // ścieżka wchodzi do adresu: tylko zwykłe znaki
+    let zwykla = f.starts_with('/') && !f.contains("..") && f.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c));
+    if !(zwykla && m.contains("x64") && m.ends_with(".exe")) {
+        return None;
+    }
+    Some((f.to_string(), w["bytes"].as_u64().unwrap_or(0), crate::pobieranie::suma(w["sha256sum"].as_str()?)?))
+}
+
 /// Pobiera oficjalny instalator Equalizer APO (SourceForge), uruchamia go, a potem podłącza wtyczkę Szkła.
 pub fn pobierz_i_zainstaluj_apo(postep: &dyn Fn(String)) -> Result<(), String> {
-    use std::io::{Read, Write};
     use std::sync::atomic::{AtomicBool, Ordering};
     static TRWA: AtomicBool = AtomicBool::new(false);
     if TRWA.swap(true, Ordering::SeqCst) {
@@ -258,59 +273,21 @@ pub fn pobierz_i_zainstaluj_apo(postep: &dyn Fn(String)) -> Result<(), String> {
         }
     }
     let _k = Koniec;
-    let klient = reqwest::blocking::Client::builder()
-        .https_only(true)
-        .user_agent("Szklo-DSP")
-        .connect_timeout(std::time::Duration::from_secs(20))
-        .timeout(Some(std::time::Duration::from_secs(15 * 60)))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let klient = crate::pobieranie::klient(std::time::Duration::from_secs(15 * 60))?;
     postep("Sprawdzam najnowszą wersję Equalizer APO…".into());
-    // najnowsze wydanie dla Windows według SourceForge; awaryjnie znana wersja 1.4.2
-    let (plik, rozmiar) = klient
+    // najnowsze wydanie dla Windows według SourceForge (z sumą SHA-256); awaryjnie znana wersja 1.4.2 ze znaną sumą
+    let (plik, rozmiar, sha) = klient
         .get("https://sourceforge.net/projects/equalizerapo/best_release.json")
         .send()
         .and_then(|r| r.json::<serde_json::Value>())
         .ok()
-        .and_then(|v| {
-            let w = &v["platform_releases"]["windows"];
-            let f = w["filename"].as_str()?.to_string();
-            (f.to_lowercase().contains("x64") && f.to_lowercase().ends_with(".exe")).then(|| (f, w["bytes"].as_u64().unwrap_or(0)))
-        })
-        .unwrap_or_else(|| ("/1.4.2/EqualizerAPO-x64-1.4.2.exe".into(), 0));
+        .and_then(|v| wydanie_apo(&v))
+        .unwrap_or_else(|| ("/1.4.2/EqualizerAPO-x64-1.4.2.exe".into(), 11_980_366, APO_142_SHA256.into()));
     let url = format!("https://downloads.sourceforge.net/project/equalizerapo{plik}");
-    log::info!("Equalizer APO: pobieram {url}");
     let cel = crate::settings::dir().join("pobrane").join("EqualizerAPO-instalator.exe");
-    let _ = std::fs::create_dir_all(cel.parent().unwrap());
-    let tymcz = cel.with_extension("czesc");
-    let mut odp = klient.get(&url).send().and_then(|r| r.error_for_status()).map_err(|e| format!("pobieranie: {e}"))?;
-    let calosc = odp.content_length().unwrap_or(rozmiar);
-    let mut f = std::fs::File::create(&tymcz).map_err(|e| e.to_string())?;
-    let mut buf = vec![0u8; 1 << 16];
-    let (mut ile, mut ost) = (0u64, 0u64);
-    loop {
-        let n = odp.read(&mut buf).map_err(|e| format!("pobieranie przerwane: {e}"))?;
-        if n == 0 {
-            break;
-        }
-        f.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-        ile += n as u64;
-        if ile - ost > 500_000 {
-            ost = ile;
-            let proc = if calosc > 0 { format!(" ({} %)", ile * 100 / calosc) } else { String::new() };
-            postep(format!("Pobieram Equalizer APO: {:.1} MB{proc}", ile as f64 / 1e6));
-        }
-    }
-    drop(f);
-    // to ma być program Windows (SourceForge potrafi zwrócić stronę HTML zamiast pliku)
-    let naglowek = std::fs::read(&tymcz).map(|b| b.get(..2) == Some(b"MZ")).unwrap_or(false);
-    if !naglowek || (calosc > 0 && ile != calosc) {
-        let _ = std::fs::remove_file(&tymcz);
-        return Err("pobrany plik nie jest instalatorem Equalizer APO – spróbuj ponownie później".into());
-    }
-    let _ = std::fs::remove_file(&cel);
-    std::fs::rename(&tymcz, &cel).map_err(|e| e.to_string())?;
-    log::info!("Equalizer APO: pobrano ({ile} B), uruchamiam instalator");
+    let zad = crate::pobieranie::Zadanie { url: &url, cel: &cel, sha256: &sha, rozmiar, nazwa: "Equalizer APO" };
+    crate::pobieranie::pobierz(&klient, &zad, postep)?;
+    log::info!("Equalizer APO: uruchamiam instalator");
     postep("Instalator Equalizer APO jest otwarty – przejdź przez jego kroki. Na końcu zaznacz urządzenia, na których słuchasz (słuchawki, głośniki).".into());
     // instalator sam prosi o zgodę administratora; czekamy na jego koniec
     let _ = uruchom_i_czekaj(&cel);
@@ -382,11 +359,9 @@ pub fn zapewnij_webview2() -> bool {
     if !tak {
         return false;
     }
-    let cel = std::env::temp_dir().join("Szklo-MicrosoftEdgeWebview2Setup.exe");
-    let ok = reqwest::blocking::Client::builder()
-        .user_agent("Szklo-DSP")
-        .timeout(Some(std::time::Duration::from_secs(300)))
-        .build()
+    let cel = crate::settings::dir().join("pobrane").join("MicrosoftEdgeWebview2Setup.exe");
+    let _ = std::fs::create_dir_all(cel.parent().unwrap_or(&cel));
+    let ok = crate::pobieranie::klient(std::time::Duration::from_secs(300))
         .ok()
         .and_then(|k| k.get("https://go.microsoft.com/fwlink/p/?LinkId=2124703").send().ok())
         .and_then(|r| r.error_for_status().ok())
@@ -394,7 +369,10 @@ pub fn zapewnij_webview2() -> bool {
         .filter(|b| b.starts_with(b"MZ"))
         .and_then(|b| std::fs::write(&cel, &b).ok())
         .is_some();
+    // ten instalator zmienia się często (bez ogłaszanej sumy), ale ma podpis Microsoft – bez niego go nie uruchamiamy
+    let ok = ok && crate::pobieranie::podpis_microsoft(&cel);
     if !ok {
+        let _ = std::fs::remove_file(&cel);
         komunikat("Szkło", "Nie udało się pobrać WebView2. Zainstaluj go ze strony Microsoft (wyszukaj „WebView2 Runtime”) i uruchom Szkło ponownie.");
         return false;
     }
@@ -462,4 +440,21 @@ fn rejestr_hklm(_: &str, _: &str) -> Option<String> {
 #[cfg(not(windows))]
 fn rejestr_hkcu(_: &str, _: &str) -> Option<String> {
     None
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn wydanie_apo_wymaga_sumy_i_zwyklej_sciezki() {
+        let v = |f: &str, s: &str| serde_json::json!({"platform_releases":{"windows":{"filename":f,"bytes":5,"sha256sum":s}}});
+        let dobra = "a".repeat(64);
+        assert_eq!(wydanie_apo(&v("/1.5/EqualizerAPO-x64-1.5.exe", &dobra)), Some(("/1.5/EqualizerAPO-x64-1.5.exe".into(), 5, dobra.clone())));
+        for (f, s) in [("/1.5/EqualizerAPO-x64-1.5.exe", ""), ("/1.5/EqualizerAPO-x86-1.5.exe", dobra.as_str()), ("/../x64.exe", dobra.as_str()), ("@zly/x64.exe", dobra.as_str()), ("/x64.zip", dobra.as_str())] {
+            assert_eq!(wydanie_apo(&v(f, s)), None, "{f} {s}");
+        }
+        assert_eq!(wydanie_apo(&serde_json::json!({})), None);
+        assert!(crate::pobieranie::suma(APO_142_SHA256).is_some());
+    }
 }

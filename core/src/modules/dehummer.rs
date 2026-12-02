@@ -9,7 +9,7 @@
 
 use crate::catalog::ModuleId;
 use crate::dsp::svf::{Mode, Svf, SvfCoeffs};
-use crate::dsp::util::{tau_coeff, Smoother};
+use crate::dsp::util::{refill, tau_coeff, Smoother};
 use crate::module::{Ctx, Module, CONTROL_BLOCK};
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
@@ -40,6 +40,14 @@ struct Detector {
 
 impl Detector {
     fn new(fd: f64, f0: f64) -> Self {
+        Self::z_buforem(fd, f0, Vec::with_capacity(30))
+    }
+    /// Jak `new`, ale w istniejącym buforze historii (bez rezerwowania pamięci).
+    fn reset(&mut self, fd: f64, f0: f64) {
+        *self = Self::z_buforem(fd, f0, std::mem::take(&mut self.hist_db));
+    }
+    fn z_buforem(fd: f64, f0: f64, mut hist_db: Vec<[f64; 3]>) -> Self {
+        refill(&mut hist_db, [-120.0; 3], 30);
         let mk = |k: usize, m: f64| Svf::new(SvfCoeffs::new(fd, (k as f64 * f0 * m).min(0.45 * fd), REF_Q, Mode::Bandpass));
         Self {
             f0,
@@ -51,7 +59,7 @@ impl Detector {
             r_ms: [0.0; H],
             amp_db: [-120.0; H],
             excess: [0.0; H],
-            hist_db: vec![[-120.0; 3]; 30],
+            hist_db,
             hist_pos: 0,
             ok_ticks: 0,
             prev_phase: 0.0,
@@ -178,7 +186,8 @@ impl Module for Dehummer {
         self.dec_lp = [Svf::new(SvfCoeffs::new(ctx.fs, 1000.0, FRAC_1_SQRT_2, Mode::Lowpass)); 2];
         self.dec_cnt = 0;
         self.tick_cnt = 0;
-        self.dets = [Detector::new(fd, 50.0), Detector::new(fd, 60.0)];
+        self.dets[0].reset(fd, 50.0);
+        self.dets[1].reset(fd, 60.0);
         self.active = None;
         self.e_h = 0.0;
         self.bells = [[Svf::new(SvfCoeffs::new(ctx.fs, 1000.0, 1.0, Mode::Bell(0.0))); H]; 2];

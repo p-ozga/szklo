@@ -11,6 +11,7 @@ mod audio;
 mod dziennik;
 mod instalacja;
 mod odtwarzacz;
+mod pobieranie;
 mod media_win;
 mod milkdrop;
 mod monitor;
@@ -43,6 +44,7 @@ const LICENCJE: &str = include_str!("../ui/licencje.txt");
 // wizualizacja wbudowana (wspólna z Androidem): silnik Butterchurn (Jordan Berg, MIT) + nasze presety i klej
 const WIZ_SILNIK: &str = include_str!("../../wspolne/wizualizacja/butterchurn.min.js");
 const WIZ_PRESETY: &str = include_str!("../../wspolne/wizualizacja/presety.js");
+const WIZ_KALIBRACJA: &str = include_str!("../../wspolne/wizualizacja/kalibracja.js");
 const WIZ_KOD: &str = include_str!("../../wspolne/wizualizacja/wiz.js");
 const OFL_INTER: &str = include_str!("../ui/fonts/OFL-Inter.txt");
 const OFL_SG: &str = include_str!("../ui/fonts/OFL-SpaceGrotesk.txt");
@@ -165,12 +167,12 @@ fn presets_json(w: &Wspolne) -> Value {
         .chain(reszta)
         .filter_map(szklo_core::presets::by_key)
         .map(|p| {
-            json!({ "key": p.key, "name": p.name_pl,
+            json!({ "key": p.key, "name": p.name_pl, "master": p.master,
                     "mods": p.modules.iter().map(|m| json!([m.0, m.1])).collect::<Vec<_>>() })
         })
         .collect();
     for p in w.presety.lock().unwrap().iter() {
-        v.push(json!({ "key": p.key, "name": p.name, "user": true,
+        v.push(json!({ "key": p.key, "name": p.name, "user": true, "master": p.master,
                        "mods": p.on.iter().zip(&p.amount).map(|(o, a)| json!([o, a])).collect::<Vec<_>>() }));
     }
     Value::Array(v)
@@ -191,7 +193,7 @@ fn stan_json(w: &Wspolne) -> Value {
     let presets = presets_json(w);
     let u = w.ust.lock().unwrap();
     json!({ "presets": presets, "on": u.on, "a": u.amount, "preset": u.preset,
-            "enabled": u.enabled, "ceiling": u.ceiling_dbtp })
+            "enabled": u.enabled, "master": u.master, "ceiling": u.ceiling_dbtp })
 }
 
 fn urzadzenia_json(w: &Wspolne) -> Value {
@@ -203,6 +205,102 @@ fn urzadzenia_json(w: &Wspolne) -> Value {
 
 fn js(p: &EventLoopProxy<Zd>, s: String) {
     let _ = p.send_event(Zd::Js(s));
+}
+
+/// Tytuł do porównania z tym, co aplikacja Spotify zgłasza multimediom Windows (bez wielkości liter, znaków i dopisków).
+fn ten_sam_tytul(a: &str, b: &str) -> bool {
+    let (a, b) = (szklo_spotify::tekst::uprosc(a), szklo_spotify::tekst::uprosc(b));
+    !a.is_empty() && !b.is_empty() && (a == b || a.starts_with(&b) || b.starts_with(&a))
+}
+
+/// Numer ostatniego kliknięcia utworu: sprawdzanie starszego kliknięcia kończy się po cichu, gdy przyszło nowsze.
+static KLIK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Lista albo szukanie w aplikacji Spotify (link `spotify:`), a utwór – poleceniem Spotify Connect „graj tę listę od
+/// tego utworu” dla aplikacji Spotify na tym komputerze (pilot w [`szklo_spotify::pilot`]). Sam link utworu tylko
+/// otwiera jego stronę, gdy aplikacja już coś gra (dziennik 0.7.6), więc zostaje wyłącznie jako zapas.
+/// Szkło sprawdza w multimediach Windows, czy aplikacja gra wybrany tytuł; każda próba i wynik trafiają do dziennika.
+fn graj_w_aplikacji(proxy: EventLoopProxy<Zd>, uri: String, tytul: String, lista: String, album: String) {
+    // pojedyncze kliknięcie + dwuklik to jedno polecenie
+    static OST: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+    if let Ok(mut o) = OST.lock() {
+        if o.as_ref().is_some_and(|(u, t)| *u == uri && t.elapsed() < Duration::from_millis(1500)) {
+            return;
+        }
+        *o = Some((uri.clone(), Instant::now()));
+    }
+    if !uri.starts_with("spotify:track:") && !uri.starts_with("spotify:episode:") {
+        log::info!("Spotify: otwieram w aplikacji {uri}");
+        spotify_okno::uruchom_aplikacje(&uri);
+        return;
+    }
+    let nr = KLIK.fetch_add(1, Ordering::Relaxed) + 1;
+    let aktualne = move || KLIK.load(Ordering::Relaxed) == nr;
+    let komunikat = move |t: String| js(&proxy, format!("szklo.spKomunikat({})", serde_json::to_string(&t).unwrap_or_default()));
+    std::thread::Builder::new()
+        .name("spotify-graj".into())
+        .spawn(move || {
+            let stan = || media_win::get().stan.lock().map(|s| s.clone()).unwrap_or_default();
+            let gra = || {
+                let s = stan();
+                s.gra && ten_sam_tytul(&s.tytul, &tytul)
+            };
+            let czekaj = |ms: u64| {
+                let k = Instant::now();
+                while k.elapsed() < Duration::from_millis(ms) {
+                    if gra() {
+                        return true;
+                    }
+                    if !aktualne() {
+                        return false;
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+                gra()
+            };
+            let dzialala = spotify_okno::aplikacja_dziala();
+            if !dzialala {
+                log::info!("Spotify: aplikacja nie działa – uruchamiam");
+                spotify_okno::uruchom_aplikacje("spotify:");
+            }
+            let kontekst = szklo_spotify::pilot::kontekst_dla(&lista, &album, &uri);
+            log::info!("Spotify: graj „{tytul}” ({uri}) w {kontekst}");
+            let czas = Duration::from_secs(if dzialala { 4 } else { 30 });
+            match spotify_pc::get().graj_pilotem(&kontekst, &uri, czas) {
+                Ok(urz) => {
+                    if czekaj(8000) {
+                        log::info!("Spotify: „{urz}” gra „{tytul}”");
+                        return;
+                    }
+                    if !aktualne() {
+                        return;
+                    }
+                    let s = stan();
+                    log::warn!("Spotify: polecenie przyjęte przez „{urz}”, ale multimedia Windows zgłaszają „{}” (gra: {})", s.tytul, s.gra);
+                }
+                Err(e) => log::warn!("Spotify: pilot nie zadziałał: {e} – próbuję linkiem"),
+            }
+            if !aktualne() {
+                return;
+            }
+            // zapas: link z pozycją startu (bywa, że aplikacja wtedy gra)
+            spotify_okno::uruchom_aplikacje(&format!("{uri}#0:00"));
+            if czekaj(5000) {
+                log::info!("Spotify: aplikacja gra „{tytul}” (link)");
+                return;
+            }
+            if !aktualne() {
+                return;
+            }
+            let s = stan();
+            log::warn!("Spotify: aplikacja nie gra „{tytul}” (zgłasza: „{}”, gra: {}, sesja: „{}”)", s.tytul, s.gra, s.aplikacja);
+            komunikat(if s.aplikacja.is_empty() {
+                format!("Aplikacja Spotify nie odpowiada – nie zaczęła grać „{tytul}”. Sprawdź, czy jest uruchomiona i zalogowana na to samo konto.")
+            } else {
+                format!("Aplikacja Spotify nie zaczęła grać „{tytul}”. Szczegóły: „O programie i licencje” → „Dziennik”.")
+            });
+        })
+        .ok();
 }
 
 fn oznacz_zmiane(w: &Wspolne) {
@@ -263,6 +361,10 @@ fn obsluz(w: &Arc<Wspolne>, body: &str) {
             if let Some(k) = m["preset"].as_str() {
                 u.preset = k.to_string();
             }
+            if let Some(v) = m["master"].as_f64() {
+                w.params.set_master(v as f32);
+                u.master = w.params.master();
+            }
             oznacz_zmiane(w);
         }
         "enabled" => {
@@ -272,6 +374,17 @@ fn obsluz(w: &Arc<Wspolne>, body: &str) {
             oznacz_zmiane(w);
         }
         "compare" => w.params.set_compare(m["on"].as_bool().unwrap_or(false)),
+        // pokrętło mocy ogólnej (jak na Androidzie): mnoży moce modułów bez Hard Limit
+        "master" => {
+            let Some(v) = m["v"].as_f64() else { return };
+            w.params.set_master(v as f32);
+            w.ust.lock().unwrap().master = w.params.master();
+            oznacz_zmiane(w);
+        }
+        // obrót okna: akryl Windows pod oknem jest prostokątem i odsłaniałby się za obracanym panelem
+        "obrot" => {
+            let _ = w.proxy.send_event(Zd::Okno(if m["on"].as_bool().unwrap_or(false) { "obrot_start" } else { "obrot_koniec" }));
+        }
         "mode" => {
             if let Some(md) = m["mode"].as_str().filter(|x| *x == "apo" || *x == "app") {
                 w.ust.lock().unwrap().mode = md.to_string();
@@ -293,7 +406,7 @@ fn obsluz(w: &Arc<Wspolne>, body: &str) {
             let wynik = {
                 let mut u = w.ust.lock().unwrap();
                 u.capture_from(&w.params);
-                let r = presety::zapisz_jako(&mut w.presety.lock().unwrap(), nazwa, &u.on, &u.amount);
+                let r = presety::zapisz_jako(&mut w.presety.lock().unwrap(), nazwa, &u.on, &u.amount, u.master);
                 r.map(|(key, msg)| {
                     u.preset = key;
                     msg
@@ -307,7 +420,7 @@ fn obsluz(w: &Arc<Wspolne>, body: &str) {
                 let mut u = w.ust.lock().unwrap();
                 u.capture_from(&w.params);
                 let key = u.preset.clone();
-                presety::zapisz(&mut w.presety.lock().unwrap(), &key, &u.on, &u.amount)
+                presety::zapisz(&mut w.presety.lock().unwrap(), &key, &u.on, &u.amount, u.master)
             };
             presety_odpowiedz(w, wynik);
         }
@@ -383,9 +496,10 @@ fn obsluz(w: &Arc<Wspolne>, body: &str) {
         "z_losowo" => media_win::get().rozkaz(media_win::Rozkaz::Losowo(m["b"].as_bool().unwrap_or(false))),
         "z_powt" => media_win::get().rozkaz(media_win::Rozkaz::Powtarzanie(m["v"].as_str().unwrap_or("wyl").to_string())),
         "z_otworz" => {
-            // utwór/playlista w aplikacji Spotify (link spotify:…) – aplikacja sama zaczyna grać
+            // utwór (pilot Spotify Connect) albo lista/szukanie (link spotify:…) w aplikacji Spotify
             if let Some(uri) = m["uri"].as_str().filter(|u| u.starts_with("spotify:")) {
-                spotify_okno::uruchom_aplikacje(uri);
+                let s = |k: &str| m[k].as_str().unwrap_or("").to_string();
+                graj_w_aplikacji(w.proxy.clone(), uri.to_string(), s("tytul"), s("lista"), s("album"));
             }
         }
         "z_start" => {
@@ -478,6 +592,7 @@ fn protokol(req: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
         "/licencje.txt" => (Cow::Borrowed(LICENCJE.as_bytes()), "text/plain; charset=utf-8"),
         "/wiz/butterchurn.min.js" => (Cow::Borrowed(WIZ_SILNIK.as_bytes()), "text/javascript; charset=utf-8"),
         "/wiz/presety.js" => (Cow::Borrowed(WIZ_PRESETY.as_bytes()), "text/javascript; charset=utf-8"),
+        "/wiz/kalibracja.js" => (Cow::Borrowed(WIZ_KALIBRACJA.as_bytes()), "text/javascript; charset=utf-8"),
         "/wiz/wiz.js" => (Cow::Borrowed(WIZ_KOD.as_bytes()), "text/javascript; charset=utf-8"),
         "/dziennik.txt" => (Cow::Owned(dziennik::ogon().into_bytes()), "text/plain; charset=utf-8"),
         "/fonts/OFL-Inter.txt" => (Cow::Borrowed(OFL_INTER.as_bytes()), "text/plain; charset=utf-8"),
@@ -799,6 +914,21 @@ fn main() {
                 }
                 "max" => okno.set_maximized(!okno.is_maximized()),
                 "min" => okno.set_minimized(true),
+                // Na czas obrotu bez akrylu i bez systemowego zaokrąglenia: okno przezroczyste, widać tylko obracany panel
+                // (CSS robi go wtedy kryjącym). Sam akryl to za mało – przy zaokrąglonych rogach Windows 11 dorysowuje
+                // oknu obrys, cień i lekką mgiełkę na całym prostokącie (sprawdzone na zrzutach w trakcie obrotu).
+                "obrot_start" => {
+                    if akryl && okno.fullscreen().is_none() {
+                        let _ = window_vibrancy::clear_acrylic(&okno);
+                        bez_rogow_dwm(&okno);
+                    }
+                }
+                "obrot_koniec" => {
+                    if akryl && okno.fullscreen().is_none() {
+                        let _ = window_vibrancy::apply_acrylic(&okno, Some((6, 18, 20, 90)));
+                        zaokraglij_dwm(&okno);
+                    }
+                }
                 "pelny_wl" => {
                     if okno.fullscreen().is_none() {
                         log::info!("MilkDrop: pełny ekran");
@@ -1160,5 +1290,19 @@ mod instalacja_stan {
     pub fn odczyt() -> (bool, bool) {
         let s = S.load(Ordering::Relaxed);
         (s & 1 != 0, s & 2 != 0)
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::ten_sam_tytul;
+
+    #[test]
+    fn tytul_z_aplikacji() {
+        assert!(ten_sam_tytul("Sign of the Times", "Sign of the Times"));
+        assert!(ten_sam_tytul("Zażółć gęślą jaźń", "zazolc gesla jazn"));
+        assert!(ten_sam_tytul("Bohemian Rhapsody - Remastered 2011", "Bohemian Rhapsody"));
+        assert!(!ten_sam_tytul("Sign of the Times", "Adore You"));
+        assert!(!ten_sam_tytul("", "Adore You"));
     }
 }

@@ -7,6 +7,10 @@ use crate::catalog::{ModuleId, MODULE_COUNT};
 pub struct Preset {
     pub key: &'static str,
     pub name_pl: &'static str,
+    /// Moc ogólna (pokrętło) 0..1 dla tego presetu – te same wartości co w aplikacji Android (`Presets.kt`).
+    /// Pokrętło mnoży moce modułów (bez Hard Limit). `SharedParams::apply_preset` jej nie ustawia
+    /// (wtyczka bez programu zostaje przy 100%); ustawia ją program przy wyborze presetu.
+    pub master: f32,
     /// (włączony, moc 0..1) w kolejności `catalog::MODULES`.
     pub modules: [(bool, f32); MODULE_COUNT],
 }
@@ -32,6 +36,7 @@ pub const PRESETS: [Preset; 6] = [
     Preset {
         key: "codzienny",
         name_pl: "Codzienny",
+        master: 0.68,
         modules: build(&[
             (M::Declipper, true, 40),
             (M::Delossifier, true, 40),
@@ -61,6 +66,7 @@ pub const PRESETS: [Preset; 6] = [
     Preset {
         key: "tramwaj",
         name_pl: "Głośno w tramwaju",
+        master: 0.85,
         modules: build(&[
             (M::Declipper, true, 30),
             (M::Delossifier, true, 40),
@@ -90,6 +96,7 @@ pub const PRESETS: [Preset; 6] = [
     Preset {
         key: "stare",
         name_pl: "Stare nagrania",
+        master: 0.60,
         modules: build(&[
             (M::Declipper, true, 70),
             (M::Delossifier, true, 60),
@@ -119,6 +126,7 @@ pub const PRESETS: [Preset; 6] = [
     Preset {
         key: "noc",
         name_pl: "Noc",
+        master: 0.50,
         modules: build(&[
             (M::Declipper, true, 40),
             (M::Delossifier, true, 40),
@@ -149,6 +157,7 @@ pub const PRESETS: [Preset; 6] = [
     Preset {
         key: "skupienie",
         name_pl: "Skupienie",
+        master: 1.0,
         modules: build(&[
             (M::Declipper, true, 40),
             (M::Delossifier, true, 40),
@@ -173,6 +182,7 @@ pub const PRESETS: [Preset; 6] = [
     Preset {
         key: "wyciszenie",
         name_pl: "Wyciszenie",
+        master: 1.0,
         modules: build(&[
             (M::Declipper, true, 40),
             (M::Delossifier, true, 40),

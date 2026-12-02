@@ -59,8 +59,8 @@ fn wide(s: &str) -> Vec<u16> {
 
 fn create_pipe(path: &str) -> Option<Pipe> {
     let name = wide(path);
-    // GA dla SYSTEM i LOCAL SERVICE, RW dla uwierzytelnionych użytkowników (AU).
-    let sddl = wide("D:(A;;GA;;;SY)(A;;GA;;;LS)(A;;GRGW;;;AU)");
+    // GA dla SYSTEM i LOCAL SERVICE, RW tylko dla osób zalogowanych przy komputerze (IU) – bez usług i logowań sieciowych.
+    let sddl = wide("D:(A;;GA;;;SY)(A;;GA;;;LS)(A;;GRGW;;;IU)");
     let mut sd = PSECURITY_DESCRIPTOR::default();
     // SAFETY: wywołania Win32 z poprawnymi, zakończonymi zerem łańcuchami; deskryptor zwalniany LocalFree.
     unsafe {

@@ -14,29 +14,47 @@
 </head>
 <body>
 <canvas id="c"></canvas>
+<script>
+  /* błąd w skryptach poniżej: widoczny na obrazie i w dzienniku aplikacji (konsola WebView) */
+  addEventListener('error', e => {
+    console.error('wizualizacja: ' + (e.message || e) + ' ' + (e.filename || '').split('/').pop() + ':' + (e.lineno || ''));
+    const b = document.getElementById('blad'); if (b) { b.textContent = 'Wizualizacja niedostępna: ' + (e.message || 'błąd skryptu'); b.hidden = false; }
+  });
+</script>
 <div id="nazwa"></div>
 <div id="blad" hidden></div>
 <script src="butterchurn.min.js"></script>
 <script src="presety.js"></script>
+<script src="kalibracja.js"></script>
 <script src="wiz.js"></script>
 <script>
-/* Strona wizualizacji dla Androida (WebView) i do prób w przeglądarce (?test=1 – sztuczna muzyka, ?preset=N, ?fps=N).
+/* Strona wizualizacji dla Androida (WebView) i do prób w przeglądarce (?test=1 – sztuczna muzyka, ?preset=N, ?fps=N,
+   ?kalibracja=0 – bez dopasowania do utworu).
    Aplikacja woła: szkloFala(base64), szkloNastepny(), szkloPauza(true/false). Stuknięcie = następny preset. */
 (function () {
   const q = new URLSearchParams(location.search);
   const c = document.getElementById('c'), nazwa = document.getElementById('nazwa');
   const skala = Math.min(window.devicePixelRatio || 1, parseFloat(q.get('skala') || '1.5'));
-  const wymiar = () => [Math.round(innerWidth * skala), Math.round(innerHeight * skala)];
-  [c.width, c.height] = wymiar();
+  const wymiar = () => [Math.max(16, Math.round(innerWidth * skala)), Math.max(16, Math.round(innerHeight * skala))];
   let t0 = 0;
   const pokaz = n => { nazwa.textContent = n; nazwa.style.opacity = 0.85; clearTimeout(t0); t0 = setTimeout(() => { nazwa.style.opacity = 0; }, 2500); };
-  const blad = SzkloWiz.start(c, { fps: parseInt(q.get('fps') || '30', 10), naNazwe: pokaz, preset: q.has('preset') ? parseInt(q.get('preset'), 10) : null });
-  if (blad) { const b = document.getElementById('blad'); b.textContent = 'Wizualizacja niedostępna: ' + blad; b.hidden = false; }
-  if (q.has('preset')) SzkloWiz.auto(false);
-  addEventListener('resize', () => SzkloWiz.rozmiar(...wymiar()));
+  // w aplikacji strona bywa wczytana, zanim widok dostanie wymiary (0 × 0) – start dopiero po ich nadaniu
+  let ruszyla = false;
+  const ruszaj = () => {
+    if (ruszyla || innerWidth < 2 || innerHeight < 2) return;
+    ruszyla = true;
+    [c.width, c.height] = wymiar();
+    const blad = SzkloWiz.start(c, { fps: parseInt(q.get('fps') || '30', 10), naNazwe: pokaz, preset: q.has('preset') ? parseInt(q.get('preset'), 10) : null, kalibracja: q.get('kalibracja') !== '0' });
+    if (blad) { console.error('wizualizacja: ' + blad); const b = document.getElementById('blad'); b.textContent = 'Wizualizacja niedostępna: ' + blad; b.hidden = false; }
+    else console.log('wizualizacja: działa, ' + c.width + '×' + c.height + ', ' + SzkloWiz.nazwa());
+    if (q.has('preset')) SzkloWiz.auto(false);
+  };
+  ruszaj();
+  addEventListener('resize', () => { ruszaj(); SzkloWiz.rozmiar(...wymiar()); });
   c.addEventListener('click', () => SzkloWiz.nastepny());
   window.szkloFala = b => SzkloWiz.fala(b);
   window.szkloNastepny = () => SzkloWiz.nastepny();
+  window.szkloNowyUtwor = () => SzkloWiz.nowyUtwor();
   window.szkloPauza = b => { if (b) SzkloWiz.stop(); else SzkloWiz.wznow(); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) SzkloWiz.stop(); else SzkloWiz.wznow(); });
 

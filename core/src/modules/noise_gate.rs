@@ -81,7 +81,8 @@ impl Module for NoiseGate {
         self.k = [tau_coeff(0.010, kfs), tau_coeff(0.100, kfs), tau_coeff(0.002, kfs), tau_coeff(0.150, kfs)];
         self.hold_blocks = (0.050 * kfs).round() as usize;
         // minimum z 10 s – na wartościach co 100 ms (100 próbek okna), żeby nie trzymać 27 tys. bloków
-        self.noise = (0..4).map(|_| SlidingMin::new(100)).collect();
+        self.noise.resize_with(4, || SlidingMin::new(100));
+        self.noise.iter_mut().for_each(SlidingMin::reset);
         self.ms = [0.0; 4];
         self.lvl100 = [-120.0; 4];
         self.open = [true; 4];

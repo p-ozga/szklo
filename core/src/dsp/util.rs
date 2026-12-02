@@ -117,6 +117,11 @@ impl Delay {
         self.buf.fill(0.0);
         self.pos = 0;
     }
+    /// Jak `new(len)`, ale w istniejącym buforze.
+    pub fn reset_len(&mut self, len: usize) {
+        refill(&mut self.buf, 0.0, len);
+        self.pos = 0;
+    }
     #[inline]
     pub fn tick(&mut self, x: f64) -> f64 {
         if self.buf.is_empty() {
@@ -130,6 +135,12 @@ impl Delay {
         }
         y
     }
+}
+
+/// `vec![v; n]` w istniejącym buforze: bez rezerwowania pamięci, gdy pojemność wystarcza (`reset` bywa wołany z wątku audio).
+pub fn refill<T: Clone>(buf: &mut Vec<T>, v: T, n: usize) {
+    buf.clear();
+    buf.resize(n, v);
 }
 
 /// Minimum przesuwne z okna długości `len` (kolejka monotoniczna, O(1) zamortyzowane).

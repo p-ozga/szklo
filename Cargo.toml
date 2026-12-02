@@ -4,7 +4,7 @@ members = ["core", "cli", "plugin", "spotify", "app-pc", "app-android/rust", "to
 default-members = ["core", "cli"]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.2"
 edition = "2021"
 authors = ["Pawel Ozga"]
 license = "MIT"

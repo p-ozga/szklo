@@ -92,7 +92,6 @@ fn plik_instalatora() -> PathBuf {
 /// uruchamia go (okno instalatora i ewentualna zgoda administratora – po stronie użytkownika), czeka na koniec
 /// i szuka zainstalowanego MilkDrop3.exe. `postep(tekst)` dostaje komunikaty do karty.
 pub fn pobierz_i_zainstaluj(postep: &dyn Fn(String)) -> Result<PathBuf, String> {
-    use std::io::{Read, Write};
     use std::sync::atomic::{AtomicBool, Ordering};
     // jedna instalacja naraz (drugie kliknięcie pisałoby do tego samego pliku)
     static TRWA: AtomicBool = AtomicBool::new(false);
@@ -107,14 +106,8 @@ pub fn pobierz_i_zainstaluj(postep: &dyn Fn(String)) -> Result<PathBuf, String> 
     }
     let _koniec = Koniec;
     postep("Sprawdzam najnowsze wydanie MilkDrop 3…".into());
-    let klient = reqwest::blocking::Client::builder()
-        .https_only(true)
-        .user_agent("Szklo-DSP")
-        // hojny limit na całość (90 MB na wolnym łączu), ale zerwane połączenie nie wisi w nieskończoność
-        .timeout(Some(std::time::Duration::from_secs(30 * 60)))
-        .connect_timeout(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|e| e.to_string())?;
+    // hojny limit na całość (90 MB na wolnym łączu)
+    let klient = crate::pobieranie::klient(std::time::Duration::from_secs(30 * 60))?;
     let wyd: serde_json::Value = klient
         .get("https://api.github.com/repos/milkdrop2077/MilkDrop3/releases/latest")
         .send()
@@ -127,35 +120,14 @@ pub fn pobierz_i_zainstaluj(postep: &dyn Fn(String)) -> Result<PathBuf, String> 
         .ok_or("w wydaniu MilkDrop 3 nie ma pliku .exe")?;
     let url = zasob["browser_download_url"].as_str().ok_or("brak adresu pobierania")?.to_string();
     let rozmiar = zasob["size"].as_u64().unwrap_or(0);
-    log::info!("MilkDrop: pobieram {url} ({rozmiar} B)");
+    if !url.starts_with("https://github.com/milkdrop2077/MilkDrop3/releases/download/") {
+        return Err("nieoczekiwany adres pliku w wydaniu MilkDrop 3 – nie pobieram".into());
+    }
+    let sha = zasob["digest"].as_str().and_then(crate::pobieranie::suma).ok_or("GitHub nie podał sumy kontrolnej MilkDrop 3 – nie pobieram; możesz pobrać go ze strony autora")?;
     let cel = plik_instalatora();
-    let _ = std::fs::create_dir_all(cel.parent().unwrap());
-    let tymcz = cel.with_extension("czesc");
-    let mut odp = klient.get(&url).send().and_then(|r| r.error_for_status()).map_err(|e| format!("pobieranie: {e}"))?;
-    let mut plik = std::fs::File::create(&tymcz).map_err(|e| e.to_string())?;
-    let mut buf = vec![0u8; 1 << 16];
-    let (mut ile, mut ost) = (0u64, 0u64);
-    loop {
-        let n = odp.read(&mut buf).map_err(|e| format!("pobieranie przerwane: {e}"))?;
-        if n == 0 {
-            break;
-        }
-        plik.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-        ile += n as u64;
-        if ile - ost > 1_000_000 {
-            ost = ile;
-            let proc = if rozmiar > 0 { format!(" ({} %)", ile * 100 / rozmiar) } else { String::new() };
-            postep(format!("Pobieram MilkDrop 3: {:.0} z {:.0} MB{proc}", ile as f64 / 1e6, rozmiar as f64 / 1e6));
-        }
-    }
-    drop(plik);
-    if rozmiar > 0 && ile != rozmiar {
-        let _ = std::fs::remove_file(&tymcz);
-        return Err(format!("pobrano {ile} z {rozmiar} B – spróbuj ponownie"));
-    }
-    let _ = std::fs::remove_file(&cel);
-    std::fs::rename(&tymcz, &cel).map_err(|e| e.to_string())?;
-    log::info!("MilkDrop: pobrano instalator ({ile} B), uruchamiam");
+    let zad = crate::pobieranie::Zadanie { url: &url, cel: &cel, sha256: &sha, rozmiar, nazwa: "MilkDrop 3" };
+    crate::pobieranie::pobierz(&klient, &zad, postep)?;
+    log::info!("MilkDrop: uruchamiam instalator");
     postep("Instalator MilkDrop 3 jest otwarty – przejdź przez jego kroki (Dalej → Zainstaluj).".into());
     uruchom_i_czekaj(&cel)?;
     postep("Szukam zainstalowanego MilkDrop 3…".into());

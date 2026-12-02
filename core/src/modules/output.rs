@@ -7,7 +7,7 @@ use crate::dsp::limiter::LookaheadGain;
 use crate::dsp::oversample::Oversampler4;
 use crate::dsp::softclip::clip_knee;
 use crate::dsp::truepeak::TpInterp;
-use crate::dsp::util::{tau_coeff, Delay, Smoother};
+use crate::dsp::util::{refill, tau_coeff, Delay, Smoother};
 use crate::module::{Ctx, Module, OutputCtx};
 
 fn theta(o: &OutputCtx) -> f64 {
@@ -72,9 +72,9 @@ impl Module for PreLimiter {
         let l = 64 * ctx.f();
         self.ctx = ctx;
         self.a = Smoother::new(self.a.target(), 0.02, ctx.fs);
-        self.lim = LookaheadGain::new(l, 0.05, ctx.fs);
-        self.dl = Delay::new(l);
-        self.dr = Delay::new(l);
+        self.lim.reset_for(l, 0.05, ctx.fs);
+        self.dl.reset_len(l);
+        self.dr.reset_len(l);
         self.gr = 0.0;
     }
     fn process(&mut self, l: &mut [f64], r: &mut [f64]) {
@@ -108,6 +108,12 @@ impl BoxAvg {
     fn new(n: usize) -> Self {
         Self { buf: vec![0.0; n], pos: 0, sum: 0.0, cnt: 0 }
     }
+    fn reset_len(&mut self, n: usize) {
+        refill(&mut self.buf, 0.0, n);
+        self.pos = 0;
+        self.sum = 0.0;
+        self.cnt = 0;
+    }
     #[inline]
     fn push(&mut self, x: f64) -> f64 {
         self.sum += x - self.buf[self.pos];
@@ -139,6 +145,7 @@ impl SlidingMax {
 }
 
 struct HdChan {
+    f: usize,
     b1: BoxAvg,
     b2: BoxAvg,
     vdel: Delay,  // v opóźnione o B−1
@@ -154,6 +161,7 @@ impl HdChan {
     fn new(f: usize) -> Self {
         let b = 64 * f;
         Self {
+            f,
             b1: BoxAvg::new(b),
             b2: BoxAvg::new(b),
             vdel: Delay::new(b - 1),
@@ -164,6 +172,23 @@ impl HdChan {
             os1: Oversampler4::new(),
             os2: Oversampler4::new(),
         }
+    }
+    /// Jak `new(f)`, ale bez rezerwowania pamięci, gdy `f` się nie zmienia.
+    fn reset(&mut self, f: usize) {
+        if f != self.f {
+            *self = Self::new(f);
+            return;
+        }
+        let b = 64 * f;
+        self.b1.reset_len(b);
+        self.b2.reset_len(b);
+        self.vdel.reset();
+        self.lwd.reset();
+        self.hwd.reset();
+        self.emax.inner.reset();
+        self.e = 0.0;
+        self.os1.reset();
+        self.os2.reset();
     }
 }
 
@@ -207,7 +232,7 @@ impl Module for ClipperHd {
     fn reset(&mut self, ctx: Ctx) {
         self.ctx = ctx;
         self.a = Smoother::new(self.a.target(), 0.02, ctx.fs);
-        self.ch = [HdChan::new(ctx.f()), HdChan::new(ctx.f())];
+        self.ch.iter_mut().for_each(|c| c.reset(ctx.f()));
         self.a_e = tau_coeff(0.0003, ctx.fs);
         self.drive = DriveRamp::new(und(6.0 * self.a.value));
         self.gr = 0.0;
@@ -355,11 +380,16 @@ impl Module for HardLimit {
         TpInterp::LATENCY + 128 * self.ctx.f()
     }
     fn reset(&mut self, ctx: Ctx) {
-        let fresh = HardLimit::new(ctx);
-        let (a, o) = (self.a.target(), self.o);
-        *self = fresh;
+        let a = self.a.target();
+        let l = 128 * ctx.f();
+        self.ctx = ctx;
         self.a = Smoother::new(a, 0.02, ctx.fs);
-        self.o = o;
+        self.ipl.reset();
+        self.ipr.reset();
+        self.lim.reset_for(l, 0.03, ctx.fs);
+        self.dl.reset_len(TpInterp::LATENCY + l);
+        self.dr.reset_len(TpInterp::LATENCY + l);
+        self.gr = 0.0;
         self.drive = DriveRamp::new(und(6.0 * a));
     }
     fn process(&mut self, l: &mut [f64], r: &mut [f64]) {

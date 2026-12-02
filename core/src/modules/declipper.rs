@@ -10,7 +10,7 @@
 
 use super::{lin, und};
 use crate::catalog::ModuleId;
-use crate::dsp::util::Smoother;
+use crate::dsp::util::{refill, Smoother};
 use crate::module::{Ctx, Module};
 use std::collections::VecDeque;
 
@@ -66,6 +66,20 @@ impl Detect {
             pos: 0,
             filled: 0,
         }
+    }
+    /// Jak `new`, ale w istniejących buforach.
+    fn reset(&mut self, hops_2s: usize, hop: usize) {
+        let hops_2s = hops_2s.max(1);
+        refill(&mut self.hop_max, 0.0, hops_2s);
+        refill(&mut self.bins, NO_BIN, hops_2s * hop);
+        refill(&mut self.hist, 0, BINS);
+        self.runs.clear();
+        self.med.clear();
+        self.hop_no = 0;
+        self.hops_2s = hops_2s;
+        self.hop = hop;
+        self.pos = 0;
+        self.filled = 0;
     }
     fn m(&self) -> f64 {
         self.hop_max.iter().copied().fold(0.0, f64::max)
@@ -466,16 +480,24 @@ impl Module for Declipper {
         self.hop = 256 * f;
         self.p = 32 * f;
         let hops_2s = ((2.0 * ctx.fs) / self.hop as f64).round() as usize;
-        self.ch = [Self::chan(self.nd, self.hop, hops_2s), Self::chan(self.nd, self.hop, hops_2s)];
-        self.hann = (0..self.nd).map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / self.nd as f64).cos()).collect();
+        let (nd, hop) = (self.nd, self.hop);
+        // bez rezerwowania pamięci, gdy rozmiary się nie zmieniają (`reset` bywa wołany z wątku audio)
+        for ch in self.ch.iter_mut() {
+            refill(&mut ch.orig, 0.0, nd);
+            refill(&mut ch.s, 0.0, nd);
+            refill(&mut ch.out, 0.0, hop);
+            ch.det.reset(hops_2s, hop);
+        }
+        self.hann.clear();
+        self.hann.extend((0..nd).map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / nd as f64).cos()));
         // bufory robocze rekonstrukcji – pełna pojemność tutaj, żeby `resize` w wątku audio nigdy nie alokował
-        self.r = vec![0.0; self.p + 1];
-        self.ar = vec![0.0; self.p + 1];
-        self.bcoef = vec![0.0; self.p + 1];
-        self.lev_tmp = vec![0.0; self.p + 1];
-        self.mat = vec![0.0; (64 * f) * (64 * f)];
-        self.rhs = vec![0.0; 64 * f];
-        self.runs_buf = Vec::with_capacity(self.hop);
+        for v in [&mut self.r, &mut self.ar, &mut self.bcoef, &mut self.lev_tmp] {
+            refill(v, 0.0, self.p + 1);
+        }
+        refill(&mut self.mat, 0.0, (64 * f) * (64 * f));
+        refill(&mut self.rhs, 0.0, 64 * f);
+        self.runs_buf.clear();
+        self.runs_buf.reserve(self.hop);
         self.fill = 0;
         self.out_pos = 0;
         self.active = false;

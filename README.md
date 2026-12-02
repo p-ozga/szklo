@@ -1,12 +1,15 @@
 # Szkło
 
 Domowy procesor dźwięku (PC + Android): 32 moduły (naprawa, dynamika, bas, barwa, stereo, wyjście), każdy z on/off i suwakiem
-mocy 0–100%, sufit −1,0 dBTP pod słuchawki Bluetooth. Projekt filtrów: `spec/koncepcja_filtrow_v1.md`.
+mocy 0–100%, sufit −1,0 dBTP pod słuchawki Bluetooth. Pokrętło „moc ogólna” (PC i Android) zmienia siłę wszystkich modułów
+naraz (oprócz Hard Limit). Projekt filtrów: `spec/koncepcja_filtrow_v1.md`.
 
 Na odwrocie okna (PC) jest wbudowany odtwarzacz: pliki z dysku, playlista, zegar i analizator widma, biblioteka Spotify
 (polubione utwory, playlisty z folderami, albumy, wykonawcy, podcasty) z szukaniem w zaznaczonej liście, w bibliotece albo
-w katalogu Spotify (muzyka gra w aplikacji Spotify, Szkło ją przetwarza) oraz wbudowana wizualizacja muzyki (silnik Butterchurn, własne presety); MilkDrop 3
-można nadal uruchomić jako osobny program. Wizualizacja i biblioteka Spotify są też w aplikacji na Androida.
+w katalogu Spotify (muzyka gra w aplikacji Spotify, a kliknięty utwór włącza się przez Spotify Connect; Szkło ją przetwarza)
+oraz wbudowana wizualizacja muzyki: silnik Butterchurn i 52 własne presety, które dopasowują się do grającego utworu
+(`wspolne/wizualizacja/kalibracja.js`). MilkDrop 3 można nadal uruchomić jako osobny program. Wizualizacja i biblioteka
+Spotify są też w aplikacji na Androida.
 
 Sześć presetów, w tym **Skupienie** i **Wyciszenie** (filtry Mniej słów, Równy strumień, Szum tła – opis i źródła:
 `docs/skupienie.md`). Filtry są strojone miarą słyszalności, nie samą zmianą sygnału: `tools/sluch/`.
@@ -42,6 +45,7 @@ Instalacja w Equalizer APO: `docs/equalizer_apo.md`. Android: `app-android/READM
 Przyciski w lewym górnym rogu: zamknij (do zasobnika; całkowite wyjście – menu zasobnika → Zakończ), minimalizuj, maksymalizuj.
 O – odwróć okno · spacja (trzymaj) – porównaj z oryginałem · E – włącz/wyłącz · 1–6 – presety · Ctrl+W – schowaj do zasobnika.
 Suwaki: Shift = krok 10, Ctrl = krok 0,1, podwójny klik = wartość z presetu, strzałki ±1.
+Pokrętło mocy ogólnej: przeciąganie po okręgu, kółko myszy (Shift = 10%), strzałki, podwójny klik = wartość z presetu.
 
 ## Autorstwo
 

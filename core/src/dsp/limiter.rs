@@ -54,6 +54,17 @@ impl LookaheadGain {
         self.cnt = 0;
         self.last_gain = 1.0;
     }
+    /// Jak `new`, ale bez rezerwowania pamięci, gdy długość okna się nie zmienia.
+    pub fn reset_for(&mut self, lookahead: usize, tau0_s: f64, fs: f64) {
+        if lookahead.max(1) != self.l {
+            *self = Self::new(lookahead, tau0_s, fs);
+            return;
+        }
+        self.fs = fs;
+        self.tau0 = tau0_s;
+        self.a_gr = tau_coeff(1.0, fs);
+        self.reset();
+    }
     /// Wpycha szczyt p[n] (≥ 0) i cel T; zwraca g_s[n] dla próbki opóźnionej o L.
     #[inline]
     pub fn push(&mut self, p: f64, target: f64) -> f64 {

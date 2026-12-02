@@ -10,6 +10,13 @@ pub struct Preset {
     pub name: String,
     pub on: Vec<bool>,
     pub amount: Vec<f32>,
+    /// Moc ogólna (pokrętło). Presety sprzed pokrętła: 1.0 (brzmią jak dotąd).
+    #[serde(default = "moc_pelna")]
+    pub master: f32,
+}
+
+fn moc_pelna() -> f32 {
+    1.0
 }
 
 const MAX_NAZWA: usize = 40;
@@ -35,6 +42,7 @@ pub fn wczytaj() -> Vec<Preset> {
             for a in p.amount.iter_mut() {
                 *a = if a.is_finite() { a.clamp(0.0, 1.0) } else { 0.0 };
             }
+            p.master = if p.master.is_finite() { p.master.clamp(0.0, 1.0) } else { 1.0 };
             p
         })
         .collect()
@@ -50,7 +58,7 @@ fn zapisz_plik(lista: &[Preset]) -> Result<(), String> {
 }
 
 /// „Zapisz jako”. Zwraca (klucz, komunikat) albo komunikat błędu.
-pub fn zapisz_jako(lista: &mut Vec<Preset>, nazwa: &str, on: &[bool], amount: &[f32]) -> Result<(String, String), String> {
+pub fn zapisz_jako(lista: &mut Vec<Preset>, nazwa: &str, on: &[bool], amount: &[f32], master: f32) -> Result<(String, String), String> {
     let nazwa: String = nazwa.trim().chars().take(MAX_NAZWA).collect();
     if nazwa.is_empty() {
         return Err("Podaj nazwę presetu".into());
@@ -66,7 +74,7 @@ pub fn zapisz_jako(lista: &mut Vec<Preset>, nazwa: &str, on: &[bool], amount: &[
             format!("u_{ms:x}")
         }
     };
-    let p = Preset { key: key.clone(), name: nazwa.clone(), on: on.to_vec(), amount: amount.to_vec() };
+    let p = Preset { key: key.clone(), name: nazwa.clone(), on: on.to_vec(), amount: amount.to_vec(), master };
     let mut nowa = lista.clone();
     match istniejacy {
         Some(i) => nowa[i] = p,
@@ -79,13 +87,14 @@ pub fn zapisz_jako(lista: &mut Vec<Preset>, nazwa: &str, on: &[bool], amount: &[
 }
 
 /// „Zapisz”: nadpisuje preset użytkownika o kluczu `key`.
-pub fn zapisz(lista: &mut Vec<Preset>, key: &str, on: &[bool], amount: &[f32]) -> Result<String, String> {
+pub fn zapisz(lista: &mut Vec<Preset>, key: &str, on: &[bool], amount: &[f32], master: f32) -> Result<String, String> {
     let Some(i) = lista.iter().position(|p| p.key == key) else {
         return Err("Preset wbudowany – użyj „Zapisz jako…”".into());
     };
     let mut nowa = lista.clone();
     nowa[i].on = on.to_vec();
     nowa[i].amount = amount.to_vec();
+    nowa[i].master = master;
     zapisz_plik(&nowa).map_err(|e| format!("Nie udało się zapisać: {e}"))?;
     let msg = format!("Zapisano „{}”", nowa[i].name);
     *lista = nowa;
@@ -117,24 +126,25 @@ mod testy {
         let a = vec![0.5f32; MODULE_COUNT];
         let mut l = Vec::new();
 
-        assert!(zapisz_jako(&mut l, "  ", &on, &a).is_err());
-        assert!(zapisz_jako(&mut l, "codzienny", &on, &a).is_err(), "nazwa wbudowanego zajęta");
+        assert!(zapisz_jako(&mut l, "  ", &on, &a, 1.0).is_err());
+        assert!(zapisz_jako(&mut l, "codzienny", &on, &a, 1.0).is_err(), "nazwa wbudowanego zajęta");
 
-        let (k, msg) = zapisz_jako(&mut l, "Mój bas", &on, &a).unwrap();
+        let (k, msg) = zapisz_jako(&mut l, "Mój bas", &on, &a, 0.7).unwrap();
         assert!(k.starts_with("u_") && msg.starts_with("Zapisano"));
         assert_eq!(wczytaj(), l);
 
         // ta sama nazwa (inna wielkość liter) = nadpisanie, bez duplikatu
         let a2 = vec![0.25f32; MODULE_COUNT];
-        let (k2, msg2) = zapisz_jako(&mut l, "MÓJ BAS", &on, &a2).unwrap();
+        let (k2, msg2) = zapisz_jako(&mut l, "MÓJ BAS", &on, &a2, 0.7).unwrap();
         assert_eq!(k2, k);
         assert!(msg2.starts_with("Nadpisano"));
         assert_eq!(l.len(), 1);
 
         let a3 = vec![0.75f32; MODULE_COUNT];
-        zapisz(&mut l, &k, &on, &a3).unwrap();
+        zapisz(&mut l, &k, &on, &a3, 0.4).unwrap();
         assert_eq!(wczytaj()[0].amount, a3);
-        assert!(zapisz(&mut l, "codzienny", &on, &a3).is_err());
+        assert_eq!(wczytaj()[0].master, 0.4);
+        assert!(zapisz(&mut l, "codzienny", &on, &a3, 0.4).is_err());
 
         assert!(usun(&mut l, "codzienny").is_err());
         usun(&mut l, &k).unwrap();

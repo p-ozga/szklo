@@ -4,9 +4,9 @@ import pl.szklo.model.ModuleId as M
 
 /**
  * Własny preset. [modules] – odwzorowanie 1:1 `core/src/presets.rs` (te same klucze i wartości).
- * [master] – wartość mocy ogólnej dla pokrętła (podwójne stuknięcie = powrót do niej). W Rust presety
- * nie mają mocy ogólnej (rdzeń dostaje ją osobno przez `setMaster`), więc ta liczba żyje tylko w Kotlinie;
- * wartości wstępne do strojenia odsłuchem (faza 5).
+ * [master] – wartość mocy ogólnej dla pokrętła (podwójne stuknięcie = powrót do niej). Te same liczby są
+ * w `core/src/presets.rs` (pole `master`, dla pokrętła programu na PC); rdzeń dostaje moc ogólną osobno
+ * przez `setMaster`. Wartości wstępne do strojenia odsłuchem (faza 5).
  */
 data class Preset(
     val key: String,

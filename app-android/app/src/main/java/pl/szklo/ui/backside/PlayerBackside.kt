@@ -43,10 +43,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import android.annotation.SuppressLint
-import android.util.Base64
-import android.webkit.WebView
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -123,69 +119,6 @@ fun PlayerBackside(
     }
 }
 
-/**
- * Wizualizacja muzyki: strona z assets/wizualizacja (wspólna z programem na PC; silnik Butterchurn – Jordan Berg, MIT,
- * presety własne) w WebView. Dźwięk podaje rdzeń (fala wyjścia), więc działa dla odtwarzacza Szkła i Spotify Connect;
- * w trybie „inne aplikacje” aplikacja nie ma dostępu do dźwięku.
- */
-@Composable
-private fun WizualizacjaCard(coreAvailable: Boolean) {
-    var on by remember { mutableStateOf(false) }
-    GlassCard {
-        Text("Wizualizacja", style = SzkloType.CardTitle)
-        Text(
-            if (coreAvailable) {
-                "Obraz poruszany muzyką z odtwarzacza Szkła i ze Spotify Connect. Stuknij obraz, żeby go zmienić. " +
-                    "Włączona zużywa więcej baterii."
-            } else {
-                "Niedostępna: rdzeń Szkła nie jest wczytany."
-            },
-            style = SzkloType.BodySecondary,
-        )
-        if (coreAvailable) {
-            PillButton(if (on) "Wyłącz wizualizację" else "Włącz wizualizację", onClick = { on = !on }, primary = !on)
-            if (on) WizualizacjaWidok()
-        }
-    }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun WizualizacjaWidok() {
-    var web by remember { mutableStateOf<WebView?>(null) }
-    AndroidView(
-        modifier = Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(14.dp)),
-        factory = { ctx ->
-            WebView(ctx).apply {
-                setBackgroundColor(android.graphics.Color.BLACK)
-                // tylko własna strona z zasobów aplikacji; bez dostępu do plików, treści i sieci
-                settings.javaScriptEnabled = true
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.blockNetworkLoads = true
-                loadUrl("file:///android_asset/wizualizacja/index.html?fps=30&skala=1.25")
-                web = this
-            }
-        },
-        onRelease = { it.destroy() },
-    )
-    LaunchedEffect(web) {
-        val w = web ?: return@LaunchedEffect
-        val bufor = ByteArray(NativeEngine.SCOPE_BYTES)
-        try {
-            while (isActive) {
-                // ok. 30 razy na sekundę; gdy nic nie gra, nic nie wysyłamy i obraz sam się uspokaja
-                if (AudioHub.readScope(bufor)) {
-                    w.evaluateJavascript("window.szkloFala&&szkloFala('${Base64.encodeToString(bufor, Base64.NO_WRAP)}')", null)
-                }
-                delay(33)
-            }
-        } finally {
-            AudioHub.scopeOff()
-        }
-    }
-}
-
 /** Zapis dziennika aplikacji do folderu Dokumenty (dostępny w menedżerze plików i przez USB). */
 @Composable
 private fun DziennikCard() {
@@ -197,7 +130,7 @@ private fun DziennikCard() {
         Text(
             if (Dziennik.dostepny) {
                 "Zapisuje zdarzenia i błędy do folderu ${Dziennik.FOLDER} (pliki szklo-data.txt). " +
-                    "Nazwa konta Spotify jest zamazana. Nic nie jest wysyłane."
+                    "Nazwa konta Spotify jest zamazana. Aplikacja sama nic nie wysyła – „Wyślij dziennik” otwiera udostępnianie."
             } else {
                 "Zapis do Dokumentów wymaga Androida 10."
             },
@@ -214,9 +147,40 @@ private fun DziennikCard() {
                     scope.launch { komunikat = withContext(Dispatchers.IO) { Dziennik.zapiszTeraz() } }
                 }, primary = false)
             }
+            WyslijDziennik()
             if (komunikat.isNotEmpty()) Text(komunikat, style = SzkloType.BodySecondary)
         }
     }
+}
+
+/**
+ * „Wyślij dziennik”: cały dziennik w jednym pliku i systemowe „Udostępnij” (poczta, komunikator, Dysk…). Wysyła
+ * użytkownik – aplikacja sama niczego nie wysyła.
+ */
+@Composable
+internal fun WyslijDziennik() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var komunikat by remember { mutableStateOf("") }
+    PillButton("Wyślij dziennik", onClick = {
+        scope.launch {
+            val uri = withContext(Dispatchers.IO) { Dziennik.plikDoWyslania() }
+            if (uri == null) {
+                komunikat = if (Dziennik.dostepny) "Dziennik jest pusty albo nie udało się go zapisać." else "Wysyłanie dziennika wymaga Androida 10."
+                return@launch
+            }
+            val wersja = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
+            val wyslij = Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .putExtra(Intent.EXTRA_SUBJECT, "Szkło $wersja – dziennik")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            komunikat = "Plik: ${Dziennik.FOLDER}/szklo-dziennik.txt"
+            runCatching { ctx.startActivity(Intent.createChooser(wyslij, "Wyślij dziennik Szkła").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { komunikat = "Nie udało się otworzyć udostępniania: ${it.message}" }
+        }
+    }, primary = true)
+    if (komunikat.isNotEmpty()) Text(komunikat, style = SzkloType.BodySecondary)
 }
 
 /** Cudze elementy (biblioteki, czcionki, znaki towarowe) – wyraźnie podpisane; pełna lista z assets/licencje.txt. */

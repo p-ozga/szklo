@@ -1,0 +1,50 @@
+<!doctype html><meta charset="utf-8"><title>Galeria presetów Szkła</title>
+<style>body{background:#081113;color:#EEF9FA;font:12px system-ui,sans-serif;margin:8px}#g{display:grid;grid-template-columns:repeat(auto-fill,206px);gap:6px}
+figure{margin:0}img{max-width:206px;max-height:206px;display:block;background:#000}figcaption{height:28px;overflow:hidden}.zly{color:#ff8080}</style>
+<body><pre id="o">czekam…</pre><div id="g"></div>
+<!-- Próba wszystkich presetów: ?klatki=N (domyślnie 150), ?pion=1 (ekran pionowy jak telefon), ?cisza=1 (spokojny rytm g=0,6 zamiast muzyki), ?od=N&do=M.
+     Pod miniaturą: numer, nazwa, % jasnych pikseli; na czerwono – mniej niż 3% albo błąd silnika/shadera. -->
+<script>
+const bledy = [];
+const ce = console.error.bind(console), cw = console.warn.bind(console);
+console.error = (...a) => { bledy.push(a.join(' ')); ce(...a); };
+console.warn = (...a) => { bledy.push('warn: ' + a.join(' ')); cw(...a); };
+</script>
+<script src="../../wspolne/wizualizacja/butterchurn.min.js"></script><script>document.write('<script src="../../wspolne/wizualizacja/presety.js?' + Date.now() + '"><\/script>')</script><script>
+const q = new URLSearchParams(location.search), N = 1024, fs = 44100, K = +(q.get('klatki') || 150), g = q.has('cisza') ? 0.6 : 1;
+function rytm() {
+  const L = new Uint8Array(N), R = new Uint8Array(N), M = new Uint8Array(N);
+  return t => { const t0 = t / 1000; for (let i = 0; i < N; i++) { const u = t0 + i / fs, tb = u % 0.8;
+    const stopa = Math.exp(-tb * 10) * Math.sin(2 * Math.PI * (50 + 50 * Math.exp(-tb * 25)) * tb), bas = 0.2 * Math.sin(2 * Math.PI * 73.4 * u);
+    const akord = 0.1 * (Math.sin(2 * Math.PI * 293.7 * u) + Math.sin(2 * Math.PI * 370 * u + 1) + Math.sin(2 * Math.PI * 440 * u + 2)), szum = 0.04 * Math.sin(2 * Math.PI * 5274 * u + 7 * Math.sin(u * 3));
+    const l = g * (0.6 * stopa + bas + akord + szum), r = g * (0.6 * stopa + bas + 0.1 * Math.sin(2 * Math.PI * 587 * u) + szum);
+    L[i] = 128 + 127 * Math.max(-1, Math.min(1, l)); R[i] = 128 + 127 * Math.max(-1, Math.min(1, r)); M[i] = (L[i] + R[i]) >> 1; } return [M, L, R]; };
+}
+const B = butterchurn.default || butterchurn, od = +(q.get('od') || 0), doo = Math.min(SzkloPresety.length, +(q.get('do') || SzkloPresety.length));
+const [W, H] = q.has("pion") ? [230, 412] : [412, 230], wynik = [];
+for (let p = od; p < doo; p++) {
+  const przed = bledy.length;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  let n = -1, src = '';
+  try {
+    const v = B.createVisualizer(null, c, { width: W, height: H, pixelRatio: 1, textureRatio: 1 });
+    v.loadPreset(SzkloPresety[p].preset, 0);
+    const z = rytm();
+    for (let k = 0; k < K; k++) { const [M, L, R] = z(k * 33.3); v.render({ audioLevels: { timeByteArray: M, timeByteArrayL: L, timeByteArrayR: R }, elapsedTime: 1 / 30 }); }
+    const t = document.createElement('canvas'); t.width = W; t.height = H; const x = t.getContext('2d'); x.drawImage(c, 0, 0);
+    const d = x.getImageData(0, 0, W, H).data; n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 60) n++;
+    src = t.toDataURL('image/jpeg', 0.8);
+    const gl = c.getContext('webgl2'); if (gl) { const e = gl.getExtension('WEBGL_lose_context'); if (e) e.loseContext(); }
+  } catch (e) { bledy.push('wyjątek: ' + e.message); }
+  const proc = n < 0 ? -1 : Math.round(1000 * n / (W * H)) / 10, err = bledy.slice(przed);
+  const f = document.createElement('figure');
+  f.innerHTML = `<img><figcaption></figcaption>`;
+  if (src) f.querySelector('img').src = src;
+  const cap = f.querySelector('figcaption');
+  cap.textContent = `${p}. ${SzkloPresety[p].nazwa.replace('Szkło – ', '')} · ${proc}%${err.length ? ' · BŁĄD' : ''}`;
+  if (proc < 3 || err.length) cap.className = 'zly';
+  document.getElementById('g').appendChild(f);
+  wynik.push(`${String(p).padStart(2)} ${SzkloPresety[p].nazwa.padEnd(32)} ${String(proc).padStart(5)}%${err.length ? '  BŁĄD: ' + err.join(' | ').slice(0, 300) : ''}`);
+}
+document.getElementById('o').textContent = 'WYNIK (' + (g < 1 ? 'spokojny rytm' : 'muzyka') + ', ' + K + ' klatek)\n' + wynik.join('\n');
+</script>

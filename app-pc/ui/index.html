@@ -28,7 +28,7 @@ a{color:#25E2F7}a:hover{color:#1FB8C9}
 .p3{left:480px;top:290px;width:360px;height:360px;background:#1FB8C9;filter:blur(140px);opacity:.35}
 
 /* scena 3D do odwracania okna (jak w VVS-Kopia: 0→90°, zamiana stron, −90→0°) */
-#scena{position:absolute;inset:0;perspective:1900px;perspective-origin:50% 45%}
+#scena{position:absolute;inset:0;perspective:2600px;perspective-origin:50% 50%}
 #talia{position:absolute;inset:0;transform-origin:50% 50%}
 
 .panel{position:absolute;inset:0;box-sizing:border-box;border-radius:22px;overflow:hidden;isolation:isolate;
@@ -72,15 +72,32 @@ body.akryl.max .panel{border-radius:0}
 .chipy{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
 .chip{font-size:12px;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--tekst);line-height:normal}
 .chip.aktywny{background:rgba(37,226,247,.16);border:1px solid rgba(37,226,247,.4)}
+/* pokrętło mocy ogólnej – geometria jak w aplikacji Android (łuk 270° od 135°, tor r 110 / 14, tarcza r 86),
+   kolory z palety Szkła na PC */
+.pokretlo{position:relative;width:168px;height:168px;margin:10px auto 0;touch-action:none;outline:none;border-radius:50%}
+.pokretlo svg{width:100%;height:100%;display:block;overflow:visible}
+.pk-tor,.pk-wart{fill:none;stroke-width:14;stroke-linecap:round}
+.pk-tor{stroke:rgba(255,255,255,.12)}
+.pk-wart{stroke:#25E2F7;filter:drop-shadow(0 0 5px rgba(37,226,247,.55))}
+.pk-tarcza{fill:rgba(255,255,255,.07);stroke:rgba(255,255,255,.16);stroke-width:1.5;transition:fill 120ms,stroke 120ms}
+.pokretlo:hover .pk-tarcza{fill:rgba(255,255,255,.10)}
+.pokretlo:focus-visible .pk-tarcza{stroke:rgba(37,226,247,.7);stroke-width:3}
+.pokretlo.ciagnie .pk-tarcza{fill:rgba(37,226,247,.10)}
+.pk-srodek{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;pointer-events:none}
+.pk-liczba{font-family:'Space Grotesk',sans-serif;font-size:34px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}
+.pk-podpis{font-size:12px;color:var(--tekst68)}
+/* obrót okna: panel kryjący (akryl pod oknem jest na ten czas zdjęty, okno wokół panelu przezroczyste) */
+body.obraca .panel{background:var(--tlo)}
 
-.poziomy{padding:18px;display:flex;flex-direction:column;gap:14px;flex-grow:1}
-.mierniki{display:flex;gap:18px;align-items:flex-end;height:250px}
+.poziomy{padding:18px;display:flex;flex-direction:column;gap:12px;flex-grow:1;min-height:0}
+/* mierniki zajmują miejsce, które zostaje pod kartą presetu (z pokrętłem) */
+.mierniki{display:flex;gap:18px;align-items:flex-end;flex:1 1 0;min-height:96px;max-height:250px}
 .miernik{display:flex;flex-direction:column;align-items:center;gap:8px;height:100%}
 .tor{flex-grow:1;width:14px;border-radius:7px;background:rgba(255,255,255,.08);display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}
 .tor.odgory{justify-content:flex-start}
 .wyp{border-radius:7px;height:0%;will-change:height}
 .miernik span{font-size:11.5px;color:var(--tekst60)}
-.odczyty{display:flex;flex-direction:column;gap:10px;margin-left:6px}
+.odczyty{display:flex;flex-direction:column;gap:6px;margin-left:6px}
 .duzy{font-family:'Space Grotesk',sans-serif;font-size:28px;font-weight:600;font-variant-numeric:tabular-nums}
 .sredni{font-family:'Space Grotesk',sans-serif;font-size:20px;font-weight:500;font-variant-numeric:tabular-nums}
 .podpis{font-size:12px;color:var(--tekst60)}
@@ -190,6 +207,8 @@ select option{background:#0d2326;color:var(--tekst)}
 .sp-odn{cursor:pointer}
 .sp-odn:hover{color:#25E2F7;text-decoration:underline}
 .sp-playlisty li.otwarta{background:rgba(31,184,201,.16);color:#25E2F7}
+.odtw-lista.sp-wyniki li{cursor:pointer}
+.odtw-lista.sp-wyniki li.sp-gra{background:rgba(31,184,201,.16);color:#25E2F7}
 .sp-prawa{display:flex;flex-direction:column;gap:8px;min-height:0}
 .sp-prawa-nagl{display:flex;align-items:center;gap:8px;min-height:36px}
 .btn-obroc{width:30px;height:30px;margin-left:-6px}
@@ -283,6 +302,15 @@ body.pelny .odtw-karta.wiz .odtw-gora{visibility:hidden}
           <div class="karta" style="padding:18px">
             <div class="etykieta">Preset</div>
             <div class="preset-nazwa" id="presetNazwa">Codzienny</div>
+            <div class="pokretlo" id="pokretlo" role="slider" tabindex="0" aria-label="Moc ogólna" aria-valuemin="0" aria-valuemax="100" aria-valuenow="68"
+                 title="Moc ogólna: siła wszystkich modułów naraz (bez Hard Limit). Przeciągnij po okręgu albo kręć kółkiem myszy (Shift – co 10%); dwuklik – wartość z presetu">
+              <svg viewBox="0 0 260 260" aria-hidden="true">
+                <circle class="pk-tor" cx="130" cy="130" r="110" pathLength="360" stroke-dasharray="270 360" transform="rotate(135 130 130)"/>
+                <circle class="pk-wart" id="pkWart" cx="130" cy="130" r="110" pathLength="360" stroke-dasharray="183.6 360" transform="rotate(135 130 130)"/>
+                <circle class="pk-tarcza" cx="130" cy="130" r="86"/>
+              </svg>
+              <div class="pk-srodek"><div class="pk-liczba" id="pkLiczba">68%</div><div class="pk-podpis">moc ogólna</div></div>
+            </div>
             <div class="chipy" id="chipy"></div>
           </div>
           <div class="karta poziomy">
@@ -636,7 +664,7 @@ document.addEventListener('DOMContentLoaded', () => {
 const WIZ = { on: false, gotowa: null, obserwator: null };
 function wizWczytaj() {
   // trzy skrypty po kolei, tylko raz i dopiero przy pierwszym użyciu (start programu ich nie potrzebuje)
-  if (!WIZ.gotowa) WIZ.gotowa = ['/wiz/butterchurn.min.js', '/wiz/presety.js', '/wiz/wiz.js'].reduce((p, src) => p.then(() => new Promise((ok, zle) => {
+  if (!WIZ.gotowa) WIZ.gotowa = ['/wiz/butterchurn.min.js', '/wiz/presety.js', '/wiz/kalibracja.js', '/wiz/wiz.js'].reduce((p, src) => p.then(() => new Promise((ok, zle) => {
     const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => zle(new Error('nie wczytano ' + src)); document.head.appendChild(s);
   })), Promise.resolve());
   return WIZ.gotowa;
@@ -769,9 +797,14 @@ function spWiersz(u, i) {
   const t = document.createElement('span'); t.className = 'tyt'; t.textContent = u.tytul; t.title = u.tytul;
   const c = document.createElement('span'); c.className = 't'; c.textContent = u.czas > 0 ? mmss(u.czas) : '';
   li.append(nr, t, spOdn('wyk', u.wykonawcy.map(w => w.nazwa).join(', '), u.wykonawcy.length ? u.wykonawcy[0].uri : ''), spOdn('wyk', u.album.nazwa, u.album.uri), c);
-  const graj = () => wyslij({ t: 'z_otworz', uri: u.uri });
-  t.title += ' – dwuklik: zagraj w aplikacji Spotify';
-  li.addEventListener('dblclick', graj);
+  // jedno kliknięcie gra (dwuklik nie gra drugi raz – program łączy powtórzenia)
+  const graj = () => {
+    document.querySelectorAll('#spUtwory li.sp-gra').forEach(x => x.classList.remove('sp-gra')); li.classList.add('sp-gra');
+    $('#spInfo').textContent = `Gra w aplikacji Spotify: ${u.tytul}`;
+    wyslij({ t: 'z_otworz', uri: u.uri, tytul: u.tytul, lista: (SP.widok && SP.widok.uri) || '', album: (u.album && u.album.uri) || '' });
+  };
+  li.title = `${u.tytul} – kliknij, żeby zagrać w aplikacji Spotify`; t.title = li.title;
+  li.addEventListener('click', graj);
   li.addEventListener('keydown', e => { if (e.key === 'Enter') graj(); });
   return li;
 }
@@ -889,7 +922,7 @@ let PRESETY = [
   {key:'skupienie', name:'Skupienie'}, {key:'wyciszenie', name:'Wyciszenie'}
 ];
 const S = { on: Array(32).fill(false), val: Array(32).fill(0), presetVal: Array(32).fill(0), presetOn: Array(32).fill(false),
-            preset: 'codzienny', wlaczone: true };
+            preset: 'codzienny', wlaczone: true, master: 68, presetMaster: 68 };
 /* wartości startowe z makiety (renderVals) – zastępowane stanem z rdzenia */
 [[0,60,1],[1,45,1],[6,70,1],[7,55,1],[9,20,1],[10,40,1],[11,35,1],[12,50,1],[14,30,1],[15,60,1],[16,25,1],[17,40,1],[18,100,1],[19,65,1],[22,100,1]]
   .forEach(([i,v,o]) => { S.on[i]=!!o; S.val[i]=v; S.presetVal[i]=v; S.presetOn[i]=!!o; });
@@ -988,6 +1021,7 @@ function zbudujChipy() {
 function zmieniony() {
   const p = PRESETY.find(x => x.key === S.preset);
   if (!p || !p.mods) return true;
+  if (p.master !== undefined && Math.abs(p.master * 100 - S.master) > 0.5) return true;
   for (let i = 0; i < 32; i++) {
     if (!!p.mods[i][0] !== !!S.on[i] || Math.abs(p.mods[i][1] * 100 - S.val[i]) > 0.5) return true;
   }
@@ -1039,17 +1073,86 @@ function wybierzPreset(key) {
   const p = PRESETY.find(x => x.key === key); if (!p || !p.mods) { wyslij({ t: 'preset', key }); return; }
   S.preset = key; zbudujChipy();
   const od = S.val.slice(), cel = p.mods.map(m => m[1] * 100);
+  const odM = S.master, celM = p.master !== undefined ? p.master * 100 : S.master;
+  S.presetMaster = celM;
   for (let i = 0; i < 32; i++) { S.presetVal[i] = cel[i]; S.presetOn[i] = p.mods[i][0]; S.on[i] = p.mods[i][0]; }
   const t0 = performance.now();
   cancelAnimationFrame(animPresetu);
   const krokAnim = t => {
     const u = Math.min(1, (t - t0) / 150), e = u < .5 ? 2*u*u : 1 - Math.pow(-2*u + 2, 2) / 2;
     for (let i = 0; i < 32; i++) { S.val[i] = Math.round((od[i] + (cel[i] - od[i]) * e) * 10) / 10; odswiezWiersz(i); }
-    wyslij({ t: 'all', on: S.on, a: S.val.map(v => v / 100), preset: key });
+    S.master = Math.round((odM + (celM - odM) * e) * 10) / 10; odswiezPokretlo();
+    wyslij({ t: 'all', on: S.on, a: S.val.map(v => v / 100), preset: key, master: S.master / 100 });
     if (u < 1) animPresetu = requestAnimationFrame(krokAnim); else odswiezKartePresetow();
   };
   animPresetu = requestAnimationFrame(krokAnim);
 }
+
+/* ---------- pokrętło mocy ogólnej (zachowanie jak w aplikacji Android) ----------
+   Przeciąganie po okręgu: kąt → wartość, bez przeskoku przez lukę na dole (palec w luce trzyma koniec, z którego
+   przyszedł). Samo kliknięcie nic nie zmienia, dwuklik = wartość z presetu. Na PC dodatkowo kółko myszy i klawisze. */
+const PK_START = 135, PK_ZAKRES = 270;
+const pkKat = (dx, dy) => (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+const pkWzgl = a => ((a - PK_START) % 360 + 360) % 360;
+function pkNaStart(a) { const r = pkWzgl(a); return r <= PK_ZAKRES ? r / PK_ZAKRES : r < PK_ZAKRES + (360 - PK_ZAKRES) / 2 ? 1 : 0; }
+function pkDalej(prev, a) {
+  const r = pkWzgl(a);
+  if (r > PK_ZAKRES) return prev >= 0.5 ? 1 : 0;
+  const c = r / PK_ZAKRES;
+  return Math.abs(c - prev) > 0.5 ? prev : c;
+}
+function odswiezPokretlo() {
+  const v = Math.min(100, Math.max(0, S.master)), proc = Math.round(v);
+  $('#pkWart').setAttribute('stroke-dasharray', `${(PK_ZAKRES * v / 100).toFixed(2)} 360`);
+  $('#pkLiczba').textContent = proc + '%';
+  const pk = $('#pokretlo'); pk.setAttribute('aria-valuenow', String(proc)); pk.setAttribute('aria-valuetext', proc + '%');
+}
+function ustawMoc(v) {
+  v = Math.round(Math.min(100, Math.max(0, v)) * 10) / 10;
+  if (v === S.master) return;
+  S.master = v; odswiezPokretlo(); wyslij({ t: 'master', v: v / 100 }); poZmianieSuwaka();
+}
+(() => {
+  const pk = $('#pokretlo');
+  let ciag = null; // { id, x0, y0, v, ruszyl }
+  const wzgledem = e => { const b = pk.getBoundingClientRect(); return { dx: e.clientX - (b.left + b.width / 2), dy: e.clientY - (b.top + b.height / 2), mart: 24 * b.width / 260 }; };
+  pk.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault(); pk.focus({ preventScroll: true });
+    try { pk.setPointerCapture(e.pointerId); } catch (_) { /* wskaźnik już nieaktywny */ }
+    ciag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, v: S.master / 100, ruszyl: false };
+  });
+  pk.addEventListener('pointermove', e => {
+    if (!ciag || e.pointerId !== ciag.id) return;
+    const { dx, dy, mart } = wzgledem(e);
+    if (!ciag.ruszyl) {
+      if (Math.hypot(e.clientX - ciag.x0, e.clientY - ciag.y0) < 4) return; // próg jak „touch slop” – kliknięcie to nie obrót
+      ciag.ruszyl = true; pk.classList.add('ciagnie');
+      if (Math.hypot(dx, dy) >= mart) { ciag.v = pkNaStart(pkKat(dx, dy)); ustawMoc(ciag.v * 100); }
+      return;
+    }
+    if (Math.hypot(dx, dy) < mart) return; // środek: kąt niestabilny
+    const nv = pkDalej(ciag.v, pkKat(dx, dy));
+    if (nv !== ciag.v) { ciag.v = nv; ustawMoc(nv * 100); }
+  });
+  const koniec = e => { if (ciag && e.pointerId === ciag.id) { ciag = null; pk.classList.remove('ciagnie'); } };
+  pk.addEventListener('pointerup', koniec);
+  pk.addEventListener('pointercancel', koniec);
+  pk.addEventListener('lostpointercapture', koniec);
+  pk.addEventListener('dblclick', () => ustawMoc(S.presetMaster));
+  pk.addEventListener('wheel', e => {
+    e.preventDefault();
+    const k = e.shiftKey ? 10 : e.ctrlKey ? 0.1 : 1;
+    const d = (e.deltaY < 0 || e.deltaX < 0 ? 1 : -1) * k;
+    ustawMoc(Math.round((S.master + d) / k) * k);
+  }, { passive: false });
+  pk.addEventListener('keydown', e => {
+    const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[e.key];
+    if (d !== undefined) { e.preventDefault(); ustawMoc(Math.round(S.master) + d * (e.shiftKey && Math.abs(d) === 1 ? 10 : 1)); }
+    else if (e.key === 'Home') { e.preventDefault(); ustawMoc(0); }
+    else if (e.key === 'End') { e.preventDefault(); ustawMoc(100); }
+  });
+})();
 
 /* ---------- przyciski nagłówka ---------- */
 const porownaj = on => { $('#btnPorownaj').classList.toggle('wcisniety', on); wyslij({ t: 'compare', on }); };
@@ -1083,16 +1186,34 @@ function obroc() {
   milkStop(); // osadzone okno MilkDrop nie obraca się razem z kartą
   wizStop();
   const talia = $('#talia'), dl = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 560;
-  const zakoncz = () => { obraca = false; (naTyle ? $('#btnPowrot') : $('#logo')).focus({ preventScroll: true }); wyslij({ t: 'side', back: naTyle }); };
+  const zakoncz = () => {
+    obraca = false; (naTyle ? $('#btnPowrot') : $('#logo')).focus({ preventScroll: true }); wyslij({ t: 'side', back: naTyle });
+    // akryl wraca pod oknem; panel przezroczysty dopiero, gdy akryl już jest (inaczej mignąłby pulpit)
+    wyslij({ t: 'obrot', on: false }); setTimeout(() => { if (!obraca) document.body.classList.remove('obraca'); }, 180);
+  };
   const zamien = () => { naTyle = !naTyle; $('#przod').hidden = naTyle; $('#tyl').hidden = !naTyle; };
   if (!dl) { zamien(); zakoncz(); return; }
+  // akryl Windows pod oknem to prostokąt – w czasie obrotu byłby widać „szare okno” za panelem; zdejmujemy go
+  document.body.classList.add('obraca'); wyslij({ t: 'obrot', on: true });
   const kier = naTyle ? -1 : 1;
-  talia.animate([{ transform: 'rotateY(0deg) translateZ(0)' }, { transform: `rotateY(${90 * kier}deg) translateZ(-160px)` }],
+  talia.animate(klatkiObrotu(talia, 0, 90 * kier),
     { duration: dl, easing: 'cubic-bezier(.55,0,.85,.35)', fill: 'forwards' }).onfinish = () => {
     zamien();
-    talia.animate([{ transform: `rotateY(${-90 * kier}deg) translateZ(-160px)` }, { transform: 'rotateY(0deg) translateZ(0)' }],
+    talia.animate(klatkiObrotu(talia, -90 * kier, 0),
       { duration: dl + 120, easing: 'cubic-bezier(.15,.65,.35,1)', fill: 'forwards' }).onfinish = zakoncz;
   };
+}
+/* Klatki obrotu: panel obraca się wokół środka i jednocześnie odsuwa w głąb o połowę szerokości × sin(kąta) (+ zapas),
+   więc bliższa krawędź nigdy nie wychodzi przed płaszczyznę ekranu – rzut panelu mieści się w oknie i nie jest ucinany.
+   Gęste klatki, bo odsunięcie między nimi jest liczone liniowo (sinus jest wypukły – zapas pokrywa różnicę). */
+function klatkiObrotu(el, od, doK) {
+  const pol = el.clientWidth / 2, n = 12, k = [];
+  for (let i = 0; i <= n; i++) {
+    const kat = od + (doK - od) * i / n;
+    const glab = kat === 0 ? 0 : pol * Math.abs(Math.sin(kat * Math.PI / 180)) + 24;
+    k.push({ transform: `translateZ(${(-glab).toFixed(1)}px) rotateY(${kat.toFixed(2)}deg)`, offset: i / n });
+  }
+  return k;
 }
 for (const el of [$('#logo'), $('#logoTyl')]) {
   el.addEventListener('click', obroc);
@@ -1163,6 +1284,9 @@ window.szklo = {
     if (s.preset !== undefined) S.preset = s.preset;
     const p = PRESETY.find(x => x.key === S.preset);
     if (p && p.mods) { S.presetVal = p.mods.map(m => m[1] * 100); S.presetOn = p.mods.map(m => m[0]); }
+    if (p && p.master !== undefined) S.presetMaster = p.master * 100;
+    if (s.master !== undefined) S.master = Math.round(s.master * 1000) / 10;
+    odswiezPokretlo();
     if (s.enabled !== undefined) ustawWl(s.enabled);
     if (s.ceiling !== undefined) sufitDb = s.ceiling;
     if (s.device) $('#urzadzenie').textContent = s.device;
@@ -1178,10 +1302,17 @@ window.szklo = {
     if (s.gra && !(ODTW.stan && ODTW.stan.gra)) ZEW.zrodlo = 'pliki';
     const zLista = Array.isArray(s.lista);
     if (!zLista) s.lista = ODTW.stan ? ODTW.stan.lista : [];
+    if (WIZ.on && window.SzkloWiz && ODTW.stan && s.biezacy !== ODTW.stan.biezacy) SzkloWiz.nowyUtwor();
     ODTW.stan = s; odtwRysuj(zLista);
   },
   odtwPoz(p, g) { if (g && !(ODTW.stan && ODTW.stan.gra)) ZEW.zrodlo = 'pliki'; odtwPozycja(p, g); },
-  zewn(z) { if (!z) return; if (z.gra && !(ZEW.stan && ZEW.stan.gra)) ZEW.zrodlo = 'app'; z.okladka = ZEW.okladka || ''; ZEW.stan = z; odtwNaglowek(); },
+  zewn(z) {
+    if (!z) return;
+    if (z.gra && !(ZEW.stan && ZEW.stan.gra)) ZEW.zrodlo = 'app';
+    // inny utwór w aplikacji Spotify: wizualizacja uczy się go od nowa
+    if (WIZ.on && window.SzkloWiz && ZEW.stan && (z.tytul !== ZEW.stan.tytul || z.wykonawca !== ZEW.stan.wykonawca)) SzkloWiz.nowyUtwor();
+    z.okladka = ZEW.okladka || ''; ZEW.stan = z; odtwNaglowek();
+  },
   zewnOkladka(d) { ZEW.okladka = d || ''; if (ZEW.stan) { ZEW.stan.okladka = ZEW.okladka; odtwNaglowek(); } },
   apoInstalacja(s) { $('#btnApoInstaluj').hidden = !!s.jest; $('#btnApoPodlacz').hidden = !s.jest || !!s.wtyczka; if (s.jest && s.wtyczka) $('#apoPostep').textContent = $('#apoPostep').classList.contains('blad') ? '' : $('#apoPostep').textContent; },
   apoPostep(t, blad) { const p = $('#apoPostep'); p.textContent = t; p.classList.toggle('blad', !!blad); if (blad) $('#btnApoInstaluj').disabled = false; },
@@ -1198,6 +1329,7 @@ window.szklo = {
   milkPrzesun() { if (MILK.on) wyslij({ t: 'md_rect', ...milkProstokat() }); },
   spotify(s) { const byl = spZalogowany(); SP.stan = s; if (!spZalogowany()) { SP.widok = null; SP.spis = null; $('#spQ').value = ''; } if (SP.zakladka === 'spotify') { spRysujSpis(); if (byl !== spZalogowany()) spRysujWidok(); } },
   spSpis(s) { SP.spis = s; if (SP.zakladka === 'spotify') spRysujSpis(); },
+  spKomunikat(t) { $('#spInfo').textContent = t; },
   spWidok(w) {
     SP.widok = w;
     // powrót do wcześniejszego szukania: pole i zakres pokazują, czego dotyczą wyniki

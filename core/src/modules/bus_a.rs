@@ -6,7 +6,7 @@ use super::{lin, sstep, und};
 use crate::catalog::ModuleId;
 use crate::dsp::stft::{StftStereo, C64};
 use crate::dsp::svf::{Mode, Svf, SvfCoeffs};
-use crate::dsp::util::{tau_coeff, Smoother};
+use crate::dsp::util::{refill, tau_coeff, Smoother};
 use crate::module::{Ctx, Module};
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
@@ -360,15 +360,15 @@ impl Module for BusA {
             sub.a = Smoother::new(sub.a.target(), 0.02, fs);
             sub.e = if sub.on { 1.0 } else { 0.0 };
         }
-        self.p = vec![0.0; nb];
-        self.sub_min = vec![f64::MAX; nb];
-        self.stored = vec![[f64::MAX; 8]; nb];
+        refill(&mut self.p, 0.0, nb);
+        refill(&mut self.sub_min, f64::MAX, nb);
+        refill(&mut self.stored, [f64::MAX; 8], nb);
         self.sub_count = 0;
         self.sub_idx = 0;
-        self.g_prev = vec![1.0; nb];
-        self.gamma_prev = vec![1.0; nb];
-        self.gtmp = vec![1.0; nb];
-        self.n_raw = vec![0.0; nb];
+        refill(&mut self.g_prev, 1.0, nb);
+        refill(&mut self.gamma_prev, 1.0, nb);
+        refill(&mut self.gtmp, 1.0, nb);
+        refill(&mut self.n_raw, 0.0, nb);
         // pasma 1/6 okt. od 200 Hz do Nyquista
         let bin_hz = fs / n as f64;
         self.bands.clear();
@@ -382,22 +382,25 @@ impl Module for BusA {
             }
             f_lo = f_hi;
         }
-        self.p_lt = vec![0.0; self.bands.len()];
-        self.lt_spec = vec![0.0; self.bands.len()];
-        self.pb = vec![0.0; self.bands.len()];
-        self.lvl = vec![0.0; self.bands.len()];
+        let nbands = self.bands.len();
+        refill(&mut self.p_lt, 0.0, nbands);
+        refill(&mut self.lt_spec, 0.0, nbands);
+        refill(&mut self.pb, 0.0, nbands);
+        refill(&mut self.lvl, 0.0, nbands);
         self.cutoff_band = None;
         self.cutoff_cand = None;
         self.cutoff_frames = 0;
-        self.xin_l = Vec::with_capacity(nb);
-        self.xin_r = Vec::with_capacity(nb);
+        self.xin_l.clear();
+        self.xin_l.reserve(nb);
+        self.xin_r.clear();
+        self.xin_r.reserve(nb);
         self.det_hp = Svf::new(SvfCoeffs::new(fs, 3000.0, FRAC_1_SQRT_2, Mode::Highpass));
         self.out_hp = [Svf::new(SvfCoeffs::new(fs, 3000.0, FRAC_1_SQRT_2, Mode::Highpass)); 2];
         self.ef = 0.0;
-        self.ef_hist = vec![0.0; ctx.ms(40.0) + 1];
+        refill(&mut self.ef_hist, 0.0, ctx.ms(40.0) + 1);
         self.hist_pos = 0;
         // zapas co najmniej na jeden blok (256 próbek): przy fs < 12,8 kHz 20 ms było krótsze i indeks się zawijał
-        self.gain_line = vec![1.0; n + ctx.ms(20.0).max(crate::module::MAX_BLOCK) + 1];
+        refill(&mut self.gain_line, 1.0, n + ctx.ms(20.0).max(crate::module::MAX_BLOCK) + 1);
         self.line_pos = 0;
         self.dead = 0;
         self.t_in = 0;

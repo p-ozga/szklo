@@ -14,8 +14,8 @@ android {
         applicationId = "pl.szklo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.7.0"
+        versionCode = 25
+        versionName = "0.8.2"
         // Bez abiFilters: pakujemy to, co cargo-ndk położy w src/main/jniLibs
         // (domyślnie arm64-v8a i armeabi-v7a; opcjonalnie x86_64 dla emulatora – README).
     }

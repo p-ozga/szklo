@@ -4576,7 +4576,7 @@ dependencies = [
 
 [[package]]
 name = "szklo-app"
-version = "0.7.0"
+version = "0.8.2"
 dependencies = [
  "base64 0.22.1",
  "cpal",
@@ -4607,7 +4607,7 @@ dependencies = [
 
 [[package]]
 name = "szklo-cli"
-version = "0.7.0"
+version = "0.8.2"
 dependencies = [
  "hound",
  "szklo-core",
@@ -4615,14 +4615,14 @@ dependencies = [
 
 [[package]]
 name = "szklo-core"
-version = "0.7.0"
+version = "0.8.2"
 dependencies = [
  "rustfft",
 ]
 
 [[package]]
 name = "szklo-jni"
-version = "0.7.0"
+version = "0.8.2"
 dependencies = [
  "android_logger",
  "base64 0.22.1",
@@ -4647,7 +4647,7 @@ dependencies = [
 
 [[package]]
 name = "szklo-spotify"
-version = "0.7.0"
+version = "0.8.2"
 dependencies = [
  "futures-util",
  "http",
@@ -4663,7 +4663,7 @@ dependencies = [
 
 [[package]]
 name = "szklo-vst2"
-version = "0.7.0"
+version = "0.8.2"
 dependencies = [
  "szklo-core",
  "vst",
@@ -4672,7 +4672,7 @@ dependencies = [
 
 [[package]]
 name = "szklo-vsthost"
-version = "0.7.0"
+version = "0.8.2"
 dependencies = [
  "hound",
  "szklo-core",

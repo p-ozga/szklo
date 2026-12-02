@@ -46,11 +46,14 @@ object Dziennik {
     /** Zapis do Dokumentów działa od Androida 10 (MediaStore bez uprawnień). */
     val dostepny: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
-    /** Automatyczny zapis do `Dokumenty/Szklo` (co 30 s i przy zamykaniu aplikacji). */
+    /**
+     * Automatyczny zapis do `Dokumenty/Szklo` (co 30 s i przy zamykaniu aplikacji). Domyślnie włączony (od 0.7.4, prośba
+     * użytkownika): przy zgłoszeniu błędu dziennik już jest na telefonie. Nic nie jest wysyłane, konto Spotify zamazane.
+     */
     var automatyczny: Boolean
-        get() = prefs.getBoolean("auto", false)
+        get() = prefs.getBoolean("zapis_auto", true)
         set(v) {
-            prefs.edit().putBoolean("auto", v).apply()
+            prefs.edit().putBoolean("zapis_auto", v).apply()
             Log.i(TAG, "Zapis dziennika do $FOLDER: ${if (v) "włączony" else "wyłączony"}")
             if (v) zapiszWTle()
         }
@@ -105,27 +108,51 @@ object Dziennik {
         }
     }
 
+    /**
+     * Cały dziennik (wszystkie zachowane dni) w jednym pliku `Dokumenty/Szklo/szklo-dziennik.txt` – do wysłania
+     * przez systemowe „Udostępnij”. Zwraca adres pliku albo null. Nie wołać z wątku głównego.
+     */
+    fun plikDoWyslania(): android.net.Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return try {
+            synchronized(blokada) {
+                val pliki = katalog().listFiles()?.filter { it.length() > 0 }?.sortedBy { it.name }.orEmpty()
+                if (pliki.isEmpty()) return null
+                zapiszDoDokumentow("szklo-dziennik.txt") { o -> pliki.forEach { p -> p.inputStream().use { it.copyTo(o) } } }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Nie udało się przygotować dziennika do wysłania", e)
+            null
+        }
+    }
+
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun wyslij(plik: File) {
+        zapiszDoDokumentow(plik.name) { o -> plik.inputStream().use { it.copyTo(o) } }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun zapiszDoDokumentow(nazwa: String, tresc: (java.io.OutputStream) -> Unit): android.net.Uri {
         val cr = app.contentResolver
         val zbior = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val istniejacy = cr.query(
             zbior,
             arrayOf(MediaStore.MediaColumns._ID),
             "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?",
-            arrayOf(SCIEZKA, plik.name),
+            arrayOf(SCIEZKA, nazwa),
             null,
         )?.use { c -> if (c.moveToFirst()) ContentUris.withAppendedId(zbior, c.getLong(0)) else null }
         val uri = istniejacy ?: cr.insert(
             zbior,
             ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, plik.name)
+                put(MediaStore.MediaColumns.DISPLAY_NAME, nazwa)
                 put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
                 put(MediaStore.MediaColumns.RELATIVE_PATH, SCIEZKA)
             },
         ) ?: error("system nie utworzył pliku")
         val wyjscie = cr.openOutputStream(uri, "wt") ?: error("system nie otworzył pliku do zapisu")
-        wyjscie.use { o -> plik.inputStream().use { it.copyTo(o) } }
+        wyjscie.use(tresc)
+        return uri
     }
 
     // ───────────────────────── plik wewnętrzny ─────────────────────────

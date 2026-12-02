@@ -44,6 +44,8 @@ enum Rozkaz {
     Wznow,
     Szukaj(u32),
     Stop,
+    /// „graj ten kontekst od tego utworu” w aplikacji Spotify (pilot Spotify Connect); odpowiedź: nazwa urządzenia albo błąd
+    Pilot { kontekst: String, utwor: String, czekaj: Duration, odp: std::sync::mpsc::Sender<Result<String, String>> },
 }
 
 /// Bufor PCM (stereo f32, 44,1 kHz) dla odtwarzacza + znaczniki stanu utworu.
@@ -168,6 +170,15 @@ impl Spotify {
             .map(|u| Pozycja { wykonawca: u.wykonawca(), sciezka: u.uri, tytul: u.tytul, album: u.album.nazwa, czas: u.czas })
             .collect()
     }
+    /// Polecenie „graj” dla aplikacji Spotify na tym komputerze (Spotify Connect). Czeka na wynik (blokuje wątek
+    /// wywołujący – wołać poza wątkiem okna). Zwraca nazwę urządzenia, które dostało polecenie.
+    pub fn graj_pilotem(&self, kontekst: &str, utwor: &str, czekaj: Duration) -> Result<String, String> {
+        let (odp, rx) = std::sync::mpsc::channel();
+        self.tx
+            .send(Rozkaz::Pilot { kontekst: kontekst.into(), utwor: utwor.into(), czekaj, odp })
+            .map_err(|_| "wątek Spotify nie działa".to_string())?;
+        rx.recv_timeout(czekaj + Duration::from_secs(30)).map_err(|_| "brak odpowiedzi pilota".to_string())?
+    }
     pub fn graj(&self, uri: &str, ms: u32) {
         let _ = self.tx.send(Rozkaz::Graj(uri.to_string(), ms));
     }
@@ -199,6 +210,29 @@ fn ustaw(stan: &Mutex<SpStan>, zmiana: &AtomicBool, f: impl FnOnce(&mut SpStan))
 struct Polaczenie {
     session: Session,
     player: Arc<Player>,
+    /// pilot Spotify Connect – uruchamiany przy pierwszym kliknięciu utworu (dealer tej sesji)
+    pilot: Option<Arc<szklo_spotify::pilot::Pilot>>,
+}
+
+/// Połączenie zerwane (uśpienie komputera, zmiana sieci) – łączymy ponownie zapisanym logowaniem.
+async fn odnow(pol: &mut Option<Polaczenie>, stan: &Arc<Mutex<SpStan>>, zmiana: &Arc<AtomicBool>) {
+    if !(pol.as_ref().is_some_and(|p| p.session.is_invalid()) && katalog().join("credentials.json").exists()) {
+        return;
+    }
+    log::info!("Spotify: połączenie zerwane – łączę ponownie");
+    match polacz(stan, zmiana).await {
+        Ok(p) => {
+            if let Some(stare) = pol.take() {
+                stare.player.stop();
+            }
+            zalogowano(&p, stan, zmiana);
+            *pol = Some(p);
+        }
+        Err(e) => {
+            log::error!("Spotify: ponowne łączenie: {e}");
+            ustaw(stan, zmiana, |s| s.opis = format!("Brak połączenia ze Spotify: {e}"));
+        }
+    }
 }
 
 async fn petla(mut rx: tokio::sync::mpsc::UnboundedReceiver<Rozkaz>, stan: Arc<Mutex<SpStan>>, zmiana: Arc<AtomicBool>) {
@@ -238,24 +272,36 @@ async fn petla(mut rx: tokio::sync::mpsc::UnboundedReceiver<Rozkaz>, stan: Arc<M
                 ustaw(&stan, &zmiana, |s| *s = SpStan { status: "wylogowany".into(), ..Default::default() });
             }
             Rozkaz::Biblioteka(m) => {
-                // połączenie bywa zrywane (uśpienie komputera, zmiana sieci) – łączymy ponownie zapisanym logowaniem
-                if pol.as_ref().is_some_and(|p| p.session.is_invalid()) && katalog().join("credentials.json").exists() {
-                    log::info!("Spotify: połączenie zerwane – łączę ponownie");
-                    match polacz(&stan, &zmiana).await {
-                        Ok(p) => {
-                            if let Some(stare) = pol.take() {
-                                stare.player.stop();
-                            }
-                            zalogowano(&p, &stan, &zmiana);
-                            pol = Some(p);
-                        }
+                odnow(&mut pol, &stan, &zmiana).await;
+                biblioteka().rozkaz(&m);
+            }
+            Rozkaz::Pilot { kontekst, utwor, czekaj, odp } => {
+                odnow(&mut pol, &stan, &zmiana).await;
+                let Some(p) = pol.as_mut() else {
+                    let _ = odp.send(Err("Szkło nie jest zalogowane do Spotify".into()));
+                    continue;
+                };
+                if p.pilot.is_none() {
+                    match szklo_spotify::pilot::Pilot::uruchom(p.session.clone()).await {
+                        Ok(x) => p.pilot = Some(Arc::new(x)),
                         Err(e) => {
-                            log::error!("Spotify: ponowne łączenie: {e}");
-                            ustaw(&stan, &zmiana, |s| s.opis = format!("Brak połączenia ze Spotify: {e}"));
+                            let _ = odp.send(Err(format!("pilot: {e}")));
+                            continue;
                         }
                     }
                 }
-                biblioteka().rozkaz(&m);
+                let pilot = p.pilot.clone().expect("pilot");
+                // czekanie na aplikację nie blokuje biblioteki
+                tokio::spawn(async move {
+                    let komputer = std::env::var("COMPUTERNAME").unwrap_or_default();
+                    let r = pilot.graj(&kontekst, &utwor, &komputer, czekaj).await.map(|d| d.nazwa);
+                    if r.is_err() {
+                        if let Ok(o) = pilot.opis_klastra().await {
+                            log::info!("Spotify: urządzenia konta: {o}");
+                        }
+                    }
+                    let _ = odp.send(r);
+                });
             }
             Rozkaz::Graj(uri, ms) => {
                 let Some(p) = pol.as_ref() else {
@@ -354,7 +400,7 @@ async fn polacz(stan: &Arc<Mutex<SpStan>>, zmiana: &Arc<AtomicBool>) -> Result<P
             }
         }
     });
-    Ok(Polaczenie { session, player })
+    Ok(Polaczenie { session, player, pilot: None })
 }
 
 // ───────────────────────────── wyjście librespot → bufor ─────────────────────────────

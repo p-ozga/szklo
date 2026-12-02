@@ -61,7 +61,9 @@ enum Tree {
 #[derive(Clone, Debug)]
 pub struct Crossover {
     tree: Tree,
-    freqs: Vec<f64>,
+    /// pierwsze `n` pozycji (bez Vec – zwrotnice bywają tworzone w wątku audio)
+    freqs: [f64; 4],
+    n: usize,
     fs: f64,
 }
 
@@ -84,13 +86,16 @@ impl Crossover {
             },
             n => panic!("zwrotnica: nieobsługiwana liczba częstotliwości {n}"),
         };
-        Self { tree, freqs: freqs.to_vec(), fs }
+        let mut k = [0.0; 4];
+        k[..f.len()].copy_from_slice(f);
+        Self { tree, freqs: k, n: f.len(), fs }
     }
     pub fn bands(&self) -> usize {
-        self.freqs.len() + 1
+        self.n + 1
     }
     pub fn reset(&mut self) {
-        *self = Self::new(self.fs, &self.freqs.clone());
+        let k = self.freqs;
+        *self = Self::new(self.fs, &k[..self.n]);
     }
     pub fn flush_denormals(&mut self) {
         match &mut self.tree {

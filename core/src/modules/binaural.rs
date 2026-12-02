@@ -15,7 +15,7 @@
 use super::hrtf_kemar::{DELAY_MS, FIR, RATES};
 use crate::catalog::ModuleId;
 use crate::dsp::svf::{Mode, Svf, SvfCoeffs};
-use crate::dsp::util::{dot, Smoother};
+use crate::dsp::util::{refill, dot, Smoother};
 use crate::module::{Ctx, Module, CONTROL_BLOCK, MAX_BLOCK};
 use std::f64::consts::FRAC_1_SQRT_2;
 
@@ -36,6 +36,12 @@ impl Conv {
         let rev: Vec<f64> = h.iter().rev().map(|&v| v as f64).collect();
         let hist = vec![0.0; rev.len() - 1 + MAX_BLOCK];
         Self { rev, hist }
+    }
+    /// Jak `new`, ale w istniejących buforach.
+    fn reset(&mut self, h: &[f32]) {
+        self.rev.clear();
+        self.rev.extend(h.iter().rev().map(|&v| v as f64));
+        refill(&mut self.hist, 0.0, h.len() - 1 + MAX_BLOCK);
     }
     /// y[i] = Σ h[k]·x[i−k]
     fn run(&mut self, x: &[f64], y: &mut [f64]) {
@@ -64,6 +70,13 @@ impl Ring {
     fn new(len: usize) -> Self {
         let n = len.next_power_of_two();
         Self { buf: vec![0.0; n], mask: n - 1, pos: 0 }
+    }
+    /// Jak `new`, ale w istniejącym buforze.
+    fn reset_len(&mut self, len: usize) {
+        let n = len.next_power_of_two();
+        refill(&mut self.buf, 0.0, n);
+        self.mask = n - 1;
+        self.pos = 0;
     }
     #[inline]
     fn push(&mut self, x: f64) {
@@ -133,11 +146,14 @@ impl Module for Binaural {
         self.a = Smoother::new(self.a.target(), 0.02, fs);
         let t = table(fs);
         self.d = self.latency_samples();
-        self.dly = [Ring::new(self.d + 1), Ring::new(self.d + 1)];
-        self.conv = [1, 2, 3].map(|i| Conv::new(FIR[t][i]));
+        let d = self.d;
+        self.dly.iter_mut().for_each(|r| r.reset_len(d + 1));
+        for (i, c) in self.conv.iter_mut().enumerate() {
+            c.reset(FIR[t][i + 1]);
+        }
         self.amb_hp = [Svf::new(SvfCoeffs::new(fs, 250.0, FRAC_1_SQRT_2, Mode::Highpass)); 2];
         let len = (T1_MS * 1e-3 * fs).ceil() as usize + 4;
-        self.amb = [Ring::new(len), Ring::new(len)];
+        self.amb.iter_mut().for_each(|r| r.reset_len(len));
         // rzadkie impulsy: po jednym w równych przedziałach, losowe położenie i znak (stałe ziarno), zanik 10 dB, energia 1
         let mut seed: u64 = 0xB1A0_5EED_2026_1125;
         let mut rnd = || {

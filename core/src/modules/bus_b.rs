@@ -5,7 +5,7 @@ use super::bus_a::Sub;
 use super::{lin, und};
 use crate::catalog::ModuleId;
 use crate::dsp::stft::{StftStereo, C64};
-use crate::dsp::util::Smoother;
+use crate::dsp::util::{refill, Smoother};
 use crate::module::{Ctx, Module};
 
 pub struct BusB {
@@ -258,18 +258,18 @@ impl Module for BusB {
             f_lo = f_hi;
         }
         let nbands = self.bands.len();
-        self.lb = vec![0.0; nbands];
+        refill(&mut self.lb, 0.0, nbands);
         self.lb_init = false;
-        self.lb_pow = vec![0.0; nbands];
+        refill(&mut self.lb_pow, 0.0, nbands);
         self.lb_frames = 0.0;
-        self.eb = vec![0.0; nbands];
-        self.e_raw = vec![0.0; nbands];
-        self.e_sm = vec![0.0; nbands];
-        self.gk_db = vec![0.0; nb];
-        self.pw = vec![0.0; nb];
-        self.cum = vec![0.0; nb + 1];
-        self.gr = vec![0.0; nb];
-        self.gr_tmp = vec![0.0; nb];
+        refill(&mut self.eb, 0.0, nbands);
+        refill(&mut self.e_raw, 0.0, nbands);
+        refill(&mut self.e_sm, 0.0, nbands);
+        refill(&mut self.gk_db, 0.0, nb);
+        refill(&mut self.pw, 0.0, nb);
+        refill(&mut self.cum, 0.0, nb + 1);
+        refill(&mut self.gr, 0.0, nb);
+        refill(&mut self.gr_tmp, 0.0, nb);
         self.gr_max = 0.0;
         let span = |k: usize, oct: f64| -> (usize, usize) {
             let f = (k as f64 * bin_hz).max(bin_hz);
@@ -277,8 +277,10 @@ impl Module for BusB {
             let b = (((f * 2f64.powf(oct)) / bin_hz).ceil() as usize + 1).min(nb);
             (a.min(k), b.max(k + 1))
         };
-        self.lo12 = (0..nb).map(|k| span(k, 1.0 / 12.0)).collect();
-        self.lo2 = (0..nb).map(|k| span(k, 0.5)).collect();
+        self.lo12.clear();
+        self.lo12.extend((0..nb).map(|k| span(k, 1.0 / 12.0)));
+        self.lo2.clear();
+        self.lo2.extend((0..nb).map(|k| span(k, 0.5)));
     }
     fn process(&mut self, l: &mut [f64], r: &mut [f64]) {
         let fs = self.ctx.fs;

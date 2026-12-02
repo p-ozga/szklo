@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><body><pre id="o">czekam</pre>
+<!-- pomiar: ile pikseli jest jasnych po 150 klatkach każdego presetu przy ciszy i przy rytmie (bez odświeżania ekranu) --><script src="../../wspolne/wizualizacja/butterchurn.min.js"></script><script src="../../wspolne/wizualizacja/presety.js"></script><script>
+const N = 1024, fs = 44100;
+function plaska() { const a = new Uint8Array(N).fill(128); return () => [a, a, a]; }
+function rytm(g) { // ten sam wzór co spokoj() w wiz.js (g = 0,6) i strona testowa (g ≈ 1)
+  const L = new Uint8Array(N), R = new Uint8Array(N), M = new Uint8Array(N);
+  return t => { const t0 = t / 1000; for (let i = 0; i < N; i++) { const u = t0 + i / fs, tb = u % 0.8;
+    const stopa = Math.exp(-tb * 10) * Math.sin(2 * Math.PI * (50 + 50 * Math.exp(-tb * 25)) * tb), bas = 0.2 * Math.sin(2 * Math.PI * 73.4 * u);
+    const akord = 0.1 * (Math.sin(2 * Math.PI * 293.7 * u) + Math.sin(2 * Math.PI * 370 * u + 1) + Math.sin(2 * Math.PI * 440 * u + 2)), szum = 0.04 * Math.sin(2 * Math.PI * 5274 * u + 7 * Math.sin(u * 3));
+    const l = g * (0.6 * stopa + bas + akord + szum), r = g * (0.6 * stopa + bas + 0.1 * Math.sin(2 * Math.PI * 587 * u) + szum);
+    L[i] = 128 + 127 * Math.max(-1, Math.min(1, l)); R[i] = 128 + 127 * Math.max(-1, Math.min(1, r)); M[i] = (L[i] + R[i]) >> 1; } return [M, L, R]; };
+}
+const B = butterchurn.default || butterchurn, wyn = [];
+for (const [nazwa, zrodlo] of [['cisza', plaska], ['spokoj', () => rytm(0.6)], ['muzyka', () => rytm(1)]]) {
+  const w = [];
+  for (let p = 0; p < SzkloPresety.length; p++) {
+    const c = document.createElement('canvas'); c.width = 412; c.height = 230;
+    const v = B.createVisualizer(null, c, { width: 412, height: 230, pixelRatio: 1, textureRatio: 1 });
+    v.loadPreset(SzkloPresety[p].preset, 0);
+    const z = zrodlo();
+    for (let k = 0; k < 150; k++) { const [M, L, R] = z(k * 33.3); v.render({ audioLevels: { timeByteArray: M, timeByteArrayL: L, timeByteArrayR: R }, elapsedTime: 1 / 30 }); }
+    const t = document.createElement('canvas'); t.width = 412; t.height = 230; const x = t.getContext('2d'); x.drawImage(c, 0, 0);
+    const d = x.getImageData(0, 0, 412, 230).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 60) n++;
+    w.push(n);
+  }
+  wyn.push(nazwa.padEnd(7) + w.map(n => String(n).padStart(6)).join(''));
+}
+document.getElementById('o').textContent = 'WYNIK\n' + wyn.join('\n');
+</script>

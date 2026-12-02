@@ -11,6 +11,10 @@ pub struct Settings {
     pub amount: Vec<f32>,
     pub preset: String,
     pub enabled: bool,
+    /// Moc ogólna (pokrętło) 0..1 – mnoży moce modułów (bez Hard Limit), jak w aplikacji Android.
+    /// Ustawienia sprzed pokrętła (0.8.1) nie mają tego pola: 1.0, czyli brzmienie bez zmian.
+    #[serde(default = "moc_pelna")]
+    pub master: f32,
     pub ceiling_dbtp: f32,
     /// "apo" = wtyczka w Equalizer APO, "app" = silnik w aplikacji.
     pub mode: String,
@@ -28,6 +32,7 @@ impl Default for Settings {
             amount: p.modules.iter().map(|m| m.1).collect(),
             preset: p.key.to_string(),
             enabled: true,
+            master: p.master,
             ceiling_dbtp: -1.0,
             mode: "apo".into(),
             input: String::new(),
@@ -35,6 +40,10 @@ impl Default for Settings {
             hide_spotify: false,
         }
     }
+}
+
+fn moc_pelna() -> f32 {
+    1.0
 }
 
 pub fn dir() -> PathBuf {
@@ -60,6 +69,7 @@ impl Settings {
         for a in s.amount.iter_mut() {
             *a = if a.is_finite() { a.clamp(0.0, 1.0) } else { 0.0 };
         }
+        s.master = if s.master.is_finite() { s.master.clamp(0.0, 1.0) } else { 1.0 };
         if s.mode != "apo" && s.mode != "app" {
             s.mode = d.mode;
         }
@@ -83,6 +93,7 @@ impl Settings {
             p.set_module(i, self.on[i], self.amount[i]);
         }
         p.set_enabled(self.enabled);
+        p.set_master(self.master);
         p.set_ceiling_dbtp(self.ceiling_dbtp);
     }
 
@@ -93,6 +104,7 @@ impl Settings {
             self.amount[i] = a;
         }
         self.enabled = p.enabled();
+        self.master = p.master();
         self.ceiling_dbtp = p.ceiling_dbtp();
     }
 }
